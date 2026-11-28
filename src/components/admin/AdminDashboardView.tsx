@@ -1,5 +1,6 @@
 'use client';
 
+import { formatNumber, formatCurrencyVND, formatPercent } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -66,6 +67,7 @@ export function AdminDashboardView() {
   const {
     data: analytics,
     isLoading,
+    isError,
     isFetching,
     refetch,
   } = useQuery({
@@ -83,7 +85,12 @@ export function AdminDashboardView() {
   }
 
   const kpis = analytics?.kpis;
-  const maxProductRev = Math.max(...(analytics?.topProducts.map((p) => p.revenue) || [1]), 1);
+  const dailyRevenueSeries = analytics?.dailyRevenue ?? analytics?.revenueSeries ?? [];
+  const branchComparisonSeries = analytics?.branchComparison ?? [];
+  const categoryRevenueSeries = analytics?.categoryRevenue ?? analytics?.categoryBreakdown ?? [];
+  const trafficSeriesData = analytics?.trafficSeries ?? [];
+  const topProductsList = analytics?.topProducts ?? [];
+  const maxProductRev = Math.max(...topProductsList.map((p) => Number(p?.revenue ?? 0)), 1);
 
   return (
     <PortalShell roleMode="ADMIN">
@@ -143,6 +150,35 @@ export function AdminDashboardView() {
           </div>
         </div>
 
+        {/* Error State Banner */}
+        {isError && !isLoading && (
+          <div className="rounded-2xl border border-red-200 bg-red-50/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-bold text-red-900">
+                  {locale === 'en'
+                    ? 'Unable to load dashboard analytics'
+                    : 'Không thể tải dữ liệu thống kê Dashboard'}
+                </h3>
+                <p className="text-xs text-red-700 mt-0.5">
+                  {locale === 'en'
+                    ? 'Please check your connection or retry fetching the latest store metrics.'
+                    : 'Vui lòng kiểm tra kết nối máy chủ hoặc bấm Thử lại để nạp dữ liệu mới nhất.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'Retry' : 'Thử lại'}</span>
+            </button>
+          </div>
+        )}
+
         {/* 5 KPI Cards */}
         {isLoading || !kpis ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -171,10 +207,10 @@ export function AdminDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#231812] tabular-nums">
-                  {formatVND(kpis.totalRevenue)}
+                  {formatCurrencyVND(kpis?.totalRevenue)}
                 </p>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 mt-1">
-                  <TrendingUp className="w-3 h-3" />+{kpis.revenueGrowth}%{' '}
+                  <TrendingUp className="w-3 h-3" />+{formatPercent(kpis?.revenueGrowth, 1)}%{' '}
                   {locale === 'en' ? `vs prev ${days}d` : `so với ${days} ngày trước`}
                 </span>
               </div>
@@ -192,13 +228,13 @@ export function AdminDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#231812] tabular-nums">
-                  {kpis.totalOrders.toLocaleString('vi-VN')}{' '}
+                  {formatNumber(kpis?.totalOrders)}{' '}
                   <span className="text-xs font-semibold text-stone-500">
                     {locale === 'en' ? 'orders' : 'đơn'}
                   </span>
                 </p>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 mt-1">
-                  <TrendingUp className="w-3 h-3" />+{kpis.ordersGrowth}%{' '}
+                  <TrendingUp className="w-3 h-3" />+{formatPercent(kpis?.ordersGrowth, 1)}%{' '}
                   {locale === 'en' ? 'order growth' : 'tăng trưởng đơn'}
                 </span>
               </div>
@@ -216,7 +252,7 @@ export function AdminDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#231812] tabular-nums">
-                  {formatVND(kpis.aov)}
+                  {formatCurrencyVND(kpis?.aov)}
                 </p>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
                   {locale === 'en' ? 'Per completed order' : 'Trung bình mỗi đơn thành công'}
@@ -237,10 +273,10 @@ export function AdminDashboardView() {
               <div>
                 <div className="flex items-baseline gap-2">
                   <p className="text-xl font-black text-[#231812] tabular-nums">
-                    {kpis.totalVisitors.toLocaleString('vi-VN')}
+                    {formatNumber(kpis?.totalVisits ?? kpis?.totalVisitors ?? 0)}
                   </p>
                   <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[11px] font-bold">
-                    CR {kpis.conversionRate}%
+                    CR {formatPercent(kpis?.conversionRate, 1)}%
                   </span>
                 </div>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
@@ -264,7 +300,7 @@ export function AdminDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-red-600 tabular-nums">
-                  {kpis.expiringBatchesCount}{' '}
+                  {formatNumber(kpis?.expiringBatchesCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'batches' : 'lô bánh'}
                   </span>
@@ -301,7 +337,7 @@ export function AdminDashboardView() {
               {mounted && analytics ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
-                    data={analytics.dailyRevenue}
+                    data={dailyRevenueSeries}
                     margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
                   >
                     <defs>
@@ -375,7 +411,7 @@ export function AdminDashboardView() {
               {mounted && analytics ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={analytics.branchComparison}
+                    data={branchComparisonSeries}
                     margin={{ top: 10, right: 10, left: 0, bottom: 20 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#F0ECE6" />
@@ -458,7 +494,7 @@ export function AdminDashboardView() {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={analytics.categoryRevenue}
+                      data={categoryRevenueSeries}
                       dataKey="revenue"
                       nameKey={locale === 'en' ? 'nameEn' : 'name'}
                       cx="50%"
@@ -467,7 +503,7 @@ export function AdminDashboardView() {
                       outerRadius={88}
                       paddingAngle={3}
                     >
-                      {analytics.categoryRevenue.map((entry, idx) => (
+                      {categoryRevenueSeries.map((entry, idx) => (
                         <Cell key={entry.categoryId} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
                       ))}
                     </Pie>
@@ -513,7 +549,7 @@ export function AdminDashboardView() {
               {mounted && analytics ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
-                    data={analytics.trafficSeries}
+                    data={trafficSeriesData}
                     margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#F0ECE6" />
@@ -607,7 +643,7 @@ export function AdminDashboardView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {(analytics?.topProducts || []).map((prod, idx) => {
+                  {topProductsList.map((prod, idx) => {
                     const badge = getStorageBadge(prod.storageType, locale);
                     const pct = Math.round((prod.revenue / maxProductRev) * 100);
                     return (
@@ -641,12 +677,12 @@ export function AdminDashboardView() {
                           </span>
                         </td>
                         <td className="px-5 py-3.5 text-right font-bold tabular-nums text-[#231812]">
-                          {prod.unitsSold.toLocaleString('vi-VN')}
+                          {formatNumber(prod?.unitsSold)}
                         </td>
                         <td className="px-5 py-3.5 text-right">
                           <div className="space-y-1">
                             <span className="font-black text-[#F37021] tabular-nums block">
-                              {formatVND(prod.revenue)}
+                              {formatCurrencyVND(prod?.revenue)}
                             </span>
                             <div className="w-24 ml-auto h-1.5 rounded-full bg-stone-100 overflow-hidden">
                               <div

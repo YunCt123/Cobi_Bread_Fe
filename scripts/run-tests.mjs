@@ -1,0 +1,57 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Module from 'node:module';
+import ts from 'typescript';
+
+const srcDir = path.resolve(import.meta.dirname, '../src');
+
+// Register custom synchronous loader for @/* and .ts/.tsx files via Module._load
+const origResolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain, options) {
+  let target = request;
+  if (target.startsWith('@/')) {
+    target = path.join(srcDir, target.slice(2));
+  } else if (
+    (target.startsWith('./') || target.startsWith('../')) &&
+    parent &&
+    parent.filename
+  ) {
+    target = path.resolve(path.dirname(parent.filename), target);
+  }
+
+  if (path.isAbsolute(target)) {
+    const candidates = [
+      target,
+      `${target}.ts`,
+      `${target}.tsx`,
+      path.join(target, 'index.ts'),
+      path.join(target, 'index.tsx'),
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+        return c;
+      }
+    }
+  }
+  return origResolveFilename.call(this, request, parent, isMain, options);
+};
+
+for (const ext of ['.ts', '.tsx']) {
+  Module._extensions[ext] = function (mod, filename) {
+    const source = fs.readFileSync(filename, 'utf8');
+    const transpiled = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
+      fileName: filename,
+    });
+    mod._compile(transpiled.outputText, filename);
+  };
+}
+
+const requireFn = Module.createRequire(import.meta.url);
+const testFile = path.join(srcDir, '__tests__', 'customer-ux.test.ts');
+requireFn(testFile);

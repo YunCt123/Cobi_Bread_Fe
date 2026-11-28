@@ -19,6 +19,8 @@ import {
 import { categoriesApi, productsApi } from '@/services';
 import { Category, Product, StorageType } from '@/types';
 import ProductCard from '@/components/storefront/ProductCard';
+import { ProductGridSkeleton } from '@/components/common/Skeletons';
+import { EmptyState } from '@/components/common/EmptyState';
 import { useTranslation, getLocalizedCategoryName } from '@/i18n';
 
 function ProductsContent() {
@@ -376,41 +378,23 @@ function ProductsContent() {
 
             {/* Loading State */}
             {isLoading ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {[...Array(6)].map((_, i) => (
-                  <div
-                    key={i}
-                    className="bg-white rounded-3xl border border-stone-200/80 p-4 space-y-3 animate-pulse"
-                  >
-                    <div className="aspect-[4/3] bg-stone-200 rounded-2xl" />
-                    <div className="h-4 bg-stone-200 rounded w-3/4" />
-                    <div className="h-3 bg-stone-200 rounded w-1/2" />
-                    <div className="h-8 bg-stone-200 rounded-xl w-full mt-4" />
-                  </div>
-                ))}
-              </div>
+              <ProductGridSkeleton count={6} />
             ) : products.length === 0 ? (
               /* Empty State */
-              <div className="bg-white rounded-3xl border border-stone-200/80 p-12 text-center space-y-4">
-                <div className="w-16 h-16 bg-orange-50 text-[#F37021] rounded-full flex items-center justify-center mx-auto">
-                  <Filter className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="font-display text-lg font-bold text-[#231812]">
-                    {t.productsPage.emptyTitle}
-                  </h3>
-                  <p className="text-xs text-stone-500 max-w-sm mx-auto">
-                    {t.productsPage.emptyDesc}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14] cursor-pointer"
-                >
-                  {t.productsPage.resetFilters}
-                </button>
-              </div>
+              <EmptyState
+                icon={<Filter className="w-6 h-6" />}
+                title={t.productsPage.emptyTitle}
+                description={t.productsPage.emptyDesc}
+                action={
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14] cursor-pointer"
+                  >
+                    {t.productsPage.resetFilters}
+                  </button>
+                }
+              />
             ) : (
               /* Products Grid */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -452,12 +436,10 @@ function ProductsContent() {
 }
 
 function ProductsSuspenseFallback() {
-  const { t } = useTranslation();
   return (
-    <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3 text-stone-500">
-        <Loader2 className="w-8 h-8 animate-spin text-[#F37021]" />
-        <span className="text-sm font-semibold">{t.productsPage.loadingMenu}</span>
+    <div className="min-h-screen bg-[#FAF7F2] py-8 sm:py-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ProductGridSkeleton count={6} />
       </div>
     </div>
   );

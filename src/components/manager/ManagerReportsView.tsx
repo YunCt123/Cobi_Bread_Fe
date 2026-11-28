@@ -1,6 +1,6 @@
 'use client';
 
-import { isDateWithinDays } from '@/utils/format';
+import { formatDateTime, isDateWithinDays } from '@/utils/format';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -83,7 +83,7 @@ export function ManagerReportsView() {
         : 100;
     return {
       totalOrders: filteredOrders.length,
-      totalRevenue: totalRev || analytics?.kpis.periodRevenue || 0,
+      totalRevenue: totalRev || analytics?.kpis?.periodRevenue || 0,
       aov: aov || 185000,
       completionRate,
     };
@@ -138,14 +138,14 @@ export function ManagerReportsView() {
 
     const rows = filteredOrders.map((o) => [
       o.orderCode,
-      new Date(o.createdAt).toLocaleString('vi-VN'),
+      formatDateTime(o.createdAt, 'vi'),
       o.branch ? getLocalizedBranchName(o.branch, locale) : user?.branch?.name || 'Cobi Bread',
       o.shippingAddress?.recipientName || o.user?.fullName || '',
       o.shippingAddress?.phone || '',
       o.deliveryType,
       `${o.paymentMethod} (${o.paymentStatus})`,
       o.status,
-      o.items
+      (o.items ?? [])
         .map(
           (i) =>
             `${i.quantity}x ${
@@ -382,9 +382,7 @@ export function ManagerReportsView() {
                       <td className="px-4 py-3.5 text-xs text-stone-500 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="w-3.5 h-3.5" />
-                          {new Date(o.createdAt).toLocaleString(
-                            locale === 'en' ? 'en-US' : 'vi-VN'
-                          )}
+                          {formatDateTime(o.createdAt, locale)}
                         </span>
                       </td>
                       <td className="px-4 py-3.5">

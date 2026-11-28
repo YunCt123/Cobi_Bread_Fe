@@ -5,6 +5,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { QuickSearchModal } from '@/components/storefront/QuickSearchModal';
 import { 
   MapPin, 
   ChevronDown, 
@@ -96,15 +98,8 @@ export function Header() {
 
   const handleLogout = () => {
     logout();
+    toast.success(t.accountCenter.logoutSuccessToast);
     router.push('/');
-  };
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      setIsSearchOpen(false);
-      router.push(`/products?search=${encodeURIComponent(searchQuery.trim())}`);
-    }
   };
 
   const totalCartItems = mounted ? getTotalItems() : 0;
@@ -231,6 +226,7 @@ export function Header() {
                           onClick={() => {
                             setSelectedBranch(b);
                             setIsBranchDropdownOpen(false);
+                            toast.success(`${t.storesPage.toastSelectedPrefix} ${branchDisplayName}`);
                           }}
                           className={`w-full text-left px-4 py-2.5 flex items-start gap-2.5 hover:bg-orange-50/70 transition-colors cursor-pointer ${
                             activeBranch?.id === b.id
@@ -475,7 +471,11 @@ export function Header() {
               {/* Auth / Profile Area */}
               {mounted && isAuthenticated && user ? (
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 shadow-2xs">
+                  <Link
+                    href="/account/profile"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 hover:border-[#F37021] shadow-2xs transition-colors"
+                    title={t.accountCenter.title}
+                  >
                     <div className="w-7 h-7 rounded-lg bg-[#F37021] text-white font-bold flex items-center justify-center text-xs">
                       {user.fullName.charAt(0).toUpperCase()}
                     </div>
@@ -487,7 +487,7 @@ export function Header() {
                         {user.role}
                       </span>
                     </div>
-                  </div>
+                  </Link>
 
                   {user.role === 'ADMIN' && (
                     <Link
@@ -550,38 +550,8 @@ export function Header() {
             </div>
           </div>
 
-          {/* Quick Search Bar Drawer */}
-          {isSearchOpen && (
-            <div className="pt-3 pb-1 border-t border-stone-200 mt-2 animate-in fade-in duration-150">
-              <form onSubmit={handleSearchSubmit} className="relative max-w-xl mx-auto flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder={t.common.searchPlaceholder}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    autoFocus
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-xs cursor-pointer"
-                >
-                  {t.common.searchBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSearchOpen(false)}
-                  aria-label={t.common.close}
-                  className="p-2 text-stone-400 hover:text-stone-700 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </form>
-            </div>
-          )}
+          {/* Quick Search Modal with Debounced Live Suggestions */}
+          <QuickSearchModal open={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
 
           {/* Mobile Drawer Navigation */}
           {isMobileMenuOpen && (

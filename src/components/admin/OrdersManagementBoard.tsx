@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -482,9 +483,7 @@ export default function OrdersManagementBoard({
                         </button>
                         <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
                           <Clock className="w-3 h-3" />
-                          {new Date(order.createdAt).toLocaleString(
-                            locale === 'en' ? 'en-US' : 'vi-VN'
-                          )}
+                          {formatDateTime(order.createdAt, locale)}
                         </span>
                       </td>
 
@@ -513,7 +512,7 @@ export default function OrdersManagementBoard({
 
                       <td className="px-4 py-4 max-w-xs">
                         <div className="space-y-1">
-                          {order.items.slice(0, 2).map((item) => (
+                          {(order.items ?? []).slice(0, 2).map((item) => (
                             <div key={item.id} className="text-xs flex items-center gap-1.5">
                               <span className="font-bold text-[#231812] truncate">
                                 {item.quantity}x{' '}
@@ -528,9 +527,9 @@ export default function OrdersManagementBoard({
                               )}
                             </div>
                           ))}
-                          {order.items.length > 2 && (
+                          {(order.items ?? []).length > 2 && (
                             <span className="text-[11px] text-stone-400">
-                              +{order.items.length - 2}{' '}
+                              +{(order.items ?? []).length - 2}{' '}
                               {locale === 'en' ? 'more items' : 'món khác'}
                             </span>
                           )}
@@ -661,9 +660,7 @@ export default function OrdersManagementBoard({
                     {selectedOrder.orderCode}
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    {new Date(selectedOrder.createdAt).toLocaleString(
-                      locale === 'en' ? 'en-US' : 'vi-VN'
-                    )}
+                    {formatDateTime(selectedOrder.createdAt, locale)}
                   </p>
                 </div>
               </div>
@@ -796,7 +793,7 @@ export default function OrdersManagementBoard({
                     : 'Danh Sách Bánh & Lô FEFO Xuất Kho'}
                 </span>
                 <div className="border border-stone-200 rounded-2xl divide-y divide-stone-100 overflow-hidden">
-                  {selectedOrder.items.map((item) => (
+                  {(selectedOrder.items ?? []).map((item) => (
                     <div
                       key={item.id}
                       className="p-3.5 flex items-center justify-between gap-3 bg-white"

@@ -1,9 +1,10 @@
 <!-- BEGIN:nextjs-agent-rules -->
-
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+## Mandatory Testing Rule (Sau mỗi tính năng mới hoặc sửa lỗi)
+Bất kỳ thay đổi nào thêm tính năng mới, thêm/sửa API, hoặc sửa bug đều CHƯA được coi là hoàn thành cho đến khi thực hiện đủ 3 bước sau:
+1. **Viết hoặc cập nhật Unit Test** tương ứng với phần code vừa thay đổi:
+   - **Backend (`apps/api`):** Bắt buộc có test trong `*.spec.ts` cho Service/Controller mới (cover ít nhất 1 happy path + 1 edge/error case, mock PrismaService).
+   - **Frontend (`apps/web`):** Bắt buộc có test cho Service (kiểm tra endpoint/method/payload), Zustand Store, Hook hoặc Utility mới tạo/chỉnh sửa.
+2. **Chạy toàn bộ bộ test tự động** (`npm test`) và xác nhận 100% test pass (không được bỏ qua hoặc comment test cũ bị fail).
+3. **Chạy kiểm chứng build** (`npx tsc --noEmit` và `npm run build`) đạt 0 lỗi trước khi báo cáo kết quả cho người dùng.
 
 <!-- END:nextjs-agent-rules -->

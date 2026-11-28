@@ -32,7 +32,8 @@ import {
 import { useCartStore } from '@/stores/cart.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { branchesApi, inventoryApi, ordersApi } from '@/services';
+import { branchesApi, inventoryApi, ordersApi, userService } from '@/services';
+import { getDefaultAddress, normalizeAddresses } from '@/utils/address';
 import {
   Branch,
   DeliveryType,
@@ -163,11 +164,36 @@ export default function CheckoutPage() {
     },
   });
 
+  // Fetch customer profile & saved addresses to autofill default shipping address
+  const { data: myProfile } = useQuery({
+    queryKey: ['my-profile'],
+    queryFn: () => userService.getMyProfile(),
+    enabled: Boolean(mounted && isAuthenticated),
+  });
+
+  const savedAddresses = useMemo(
+    () => normalizeAddresses(myProfile?.addresses ?? user?.addresses),
+    [myProfile?.addresses, user?.addresses]
+  );
+
+  const defaultAddress = useMemo(
+    () => getDefaultAddress(savedAddresses),
+    [savedAddresses]
+  );
+
   useEffect(() => {
-    if (mounted && user?.fullName) {
-      setValue('recipientName', user.fullName);
+    if (!mounted) return;
+    if (defaultAddress) {
+      setValue('recipientName', defaultAddress.recipientName);
+      setValue('phone', defaultAddress.phone);
+      setValue('address', defaultAddress.address);
+    } else if (myProfile || user) {
+      const name = myProfile?.fullName || user?.fullName || '';
+      const phone = myProfile?.phone || user?.phone || '';
+      if (name) setValue('recipientName', name);
+      if (phone) setValue('phone', phone);
     }
-  }, [mounted, user?.fullName, setValue]);
+  }, [mounted, defaultAddress, myProfile, user, setValue]);
 
   const createOrderMutation = useMutation({
     mutationFn: (values: CheckoutFormValues) => {
@@ -499,6 +525,48 @@ export default function CheckoutPage() {
                   })}
                 </div>
               </div>
+
+              {/* Saved Address Book Quick Selector */}
+              {mounted && isAuthenticated && savedAddresses.length > 0 && (
+                <div className="rounded-2xl border border-[#E8DFD1] bg-[#FAF7F2] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#231812] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{t.addressBookPage.chooseSavedAddress}</span>
+                    </span>
+                    <Link
+                      href="/account/addresses"
+                      className="text-[11px] font-bold text-[#F37021] hover:underline"
+                    >
+                      {t.addressBookPage.manageAddressesLink}
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {savedAddresses.map((addr) => (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => {
+                          setValue('recipientName', addr.recipientName);
+                          setValue('phone', addr.phone);
+                          setValue('address', addr.address);
+                        }}
+                        className="rounded-xl border border-stone-200 bg-white hover:border-[#F37021] px-3 py-1.5 text-left text-xs transition cursor-pointer"
+                      >
+                        <span className="font-bold text-[#231812]">
+                          {addr.label ? `${addr.label} • ` : ''}
+                          {addr.recipientName}
+                        </span>
+                        {addr.isDefault && (
+                          <span className="ml-1.5 rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-[#F37021]">
+                            {t.addressBookPage.defaultBadge}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Customer Inputs (React Hook Form) */}
               <div className="space-y-4">

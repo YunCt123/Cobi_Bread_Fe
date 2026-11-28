@@ -29,11 +29,13 @@ export const API_ENDPOINTS = {
   },
   USERS: {
     BASE: '/users',
+    ME_PROFILE: '/users/me/profile',
     BY_ID: (id: string) => `/users/${id}`,
     STATUS: (id: string) => `/users/${id}/status`,
   },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',
     BRANCH_OVERVIEW: '/analytics/branch-overview',
+    TRACK_VISIT: '/analytics/track-visit',
   },
 } as const;

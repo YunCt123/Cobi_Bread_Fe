@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -568,18 +569,14 @@ export default function InventoryFefoBoard({
                       </td>
 
                       <td className="px-4 py-3.5 text-xs text-stone-600 whitespace-nowrap">
-                        {new Date(batch.manufacturedAt).toLocaleString(
-                          locale === 'en' ? 'en-US' : 'vi-VN'
-                        )}
+                        {formatDateTime(batch.manufacturedAt, locale)}
                       </td>
 
                       <td className="px-4 py-3.5 text-xs font-semibold text-[#231812] whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-stone-400" />
                           <span>
-                            {new Date(batch.expiresAt).toLocaleString(
-                              locale === 'en' ? 'en-US' : 'vi-VN'
-                            )}
+                            {formatDateTime(batch.expiresAt, locale)}
                           </span>
                         </div>
                         <span className="text-[11px] font-medium text-stone-500 flex items-center gap-1 mt-0.5">
