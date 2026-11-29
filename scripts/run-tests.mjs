@@ -53,5 +53,5 @@ for (const ext of ['.ts', '.tsx']) {
 }
 
 const requireFn = Module.createRequire(import.meta.url);
-const testFile = path.join(srcDir, '__tests__', 'customer-ux.test.ts');
-requireFn(testFile);
+requireFn(path.join(srcDir, '__tests__', 'customer-ux.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'qr-and-upload.test.ts'));

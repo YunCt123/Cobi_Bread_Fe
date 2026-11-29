@@ -50,7 +50,7 @@ export interface Order {
   id: string;
   orderCode: string;
   userId: string;
-  branchId: string;
+  branchId?: string | null;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
@@ -68,7 +68,7 @@ export interface Order {
     city?: string;
     address?: string;
     phone?: string;
-  };
+  } | null;
   user?: {
     id: string;
     email: string;
@@ -77,7 +77,7 @@ export interface Order {
 }
 
 export interface CreateOrderInput {
-  branchId: string;
+  branchId?: string;
   items: Array<{ productId: string; quantity: number }>;
   paymentMethod: PaymentMethod;
   deliveryType: DeliveryType;

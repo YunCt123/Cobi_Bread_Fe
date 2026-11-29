@@ -1,297 +1,419 @@
 'use client';
 
-import { getApiErrorMessage } from '@/utils/error';
-import { useTranslation } from '@/i18n';
-
-import React, { useState, Suspense } from 'react';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { 
-  Mail, 
-  Lock, 
-  Eye, 
-  EyeOff, 
-  ArrowRight, 
-  AlertCircle, 
+import {
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ArrowLeft,
+  AlertCircle,
   Loader2,
-  KeyRound
+  Sparkles,
+  Flame,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Terminal,
 } from 'lucide-react';
-import { authApi } from '@/services';
+import { authApi } from '@/services/authService';
 import { useAuthStore } from '@/stores/auth.store';
+import { useTranslation } from '@/hooks/useTranslation';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 
-const loginSchema = z.object({
-  email: z.string().email('Vui lòng nhập địa chỉ email hợp lệ'),
-  password: z.string().min(1, 'Mật khẩu không được để trống'),
-});
+const DEMO_ACCOUNTS = [
+  {
+    role: 'Customer',
+    email: 'customer@cobibread.vn',
+    password: 'Password123!',
+    badge: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30 hover:bg-emerald-500/25',
+  },
+  {
+    role: 'Manager',
+    email: 'manager.hcm1@cobibread.vn',
+    password: 'Password123!',
+    badge: 'bg-sky-500/15 text-sky-200 border-sky-400/30 hover:bg-sky-500/25',
+  },
+  {
+    role: 'Admin',
+    email: 'admin@cobibread.vn',
+    password: 'Password123!',
+    badge: 'bg-amber-500/15 text-amber-200 border-amber-400/30 hover:bg-amber-500/25',
+  },
+];
 
-type LoginFormData = z.infer<typeof loginSchema>;
-
-function LoginFormContent() {
-  const { t } = useTranslation();
+export function LoginForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const redirectParam = searchParams.get('redirect');
+  const setAuth = useAuthStore((s) => s.setAuth);
+  const { t, locale, setLocale } = useTranslation();
 
-  const { setAuth } = useAuthStore();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showDemoAccounts, setShowDemoAccounts] = useState(false);
+  const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    formState: { errors },
-  } = useForm<LoginFormData>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: {
-      email: '',
-      password: '',
-    },
-  });
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsLoading(true);
 
-  const onSubmit = async (values: LoginFormData) => {
     try {
-      setIsSubmitting(true);
-      setServerError(null);
+      const res = await authApi.login({ email, password });
+      setAuth(res.user, res.accessToken || '');
 
-      const response = await authApi.login({
-        email: values.email.trim(),
-        password: values.password,
-      });
-
-      // Save to store + sync to Cookies & localStorage
-      setAuth(response.user, response.accessToken);
-
-      // Auto redirect according to role
-      if (redirectParam) {
-        router.push(redirectParam);
+      if (res.user.role === 'ADMIN') {
+        router.push('/admin');
+      } else if (res.user.role === 'BRANCH_MANAGER') {
+        router.push('/manager');
       } else {
-        switch (response.user.role) {
-          case 'ADMIN':
-            router.push('/admin');
-            break;
-          case 'BRANCH_MANAGER':
-            router.push('/manager');
-            break;
-          case 'CUSTOMER':
-          default:
-            router.push('/');
-            break;
-        }
+        router.push('/');
       }
     } catch (err: unknown) {
-      console.error('Lỗi đăng nhập:', err);
-      const msg =
-        getApiErrorMessage(err, "") ||
-        'Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.';
-      setServerError(Array.isArray(msg) ? msg.join(', ') : msg);
+      const axiosErr = err as { response?: { data?: { message?: string | string[] } } };
+      const msg = axiosErr.response?.data?.message;
+      setError(
+        Array.isArray(msg)
+          ? msg[0]
+          : msg ||
+            (locale === 'en'
+              ? 'Invalid email or password. Please try again.'
+              : 'Email hoặc mật khẩu không chính xác. Vui lòng thử lại.')
+      );
     } finally {
-      setIsSubmitting(false);
+      setIsLoading(false);
     }
   };
 
-  const fillQuickAccount = (email: string) => {
-    setValue('email', email);
-    setValue('password', '123456');
-    setServerError(null);
+  const fillDemo = (demoEmail: string, demoPassword: string) => {
+    setEmail(demoEmail);
+    setPassword(demoPassword);
+    setError(null);
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      {/* Brand Header */}
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <Link href="/" className="inline-block group mb-3">
-          <Image
-            src={BRAND_ASSETS.logo}
-            alt="COBI BREAD"
-            width={180}
-            height={48}
-            className="h-12 w-auto mx-auto object-contain transition-transform group-hover:scale-105"
-            priority
-          />
-        </Link>
-        <h2 className="mt-4 text-2xl sm:text-3xl font-bold text-[#231812] font-display">
-          {t.auth.loginHeading}
-        </h2>
-        <p className="mt-2 text-sm text-stone-600">
-          {t.auth.noAccount}{' '}
-          <Link href="/register" className="font-semibold text-[#F37021] hover:text-[#D95D14] underline">
-            {t.auth.registerNewLink}
-          </Link>
-        </p>
+    <div className="relative min-h-screen w-full overflow-hidden bg-[#18100C] flex flex-col justify-between selection:bg-[#F37021] selection:text-white">
+      {/* Full-bleed Artisan Bakery Background Image + Warm Gradient Overlay */}
+      <div className="absolute inset-0 z-0">
+        <Image
+          src={BRAND_ASSETS.heroImage}
+          alt="Cobi Bread Artisan Bakery"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center scale-105 opacity-35 transition-transform duration-1000"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#18100C]/95 via-[#231812]/85 to-[#3A2214]/90" />
+        {/* Warm Ambient Glows */}
+        <div className="pointer-events-none absolute -top-32 -left-32 h-[480px] w-[480px] rounded-full bg-[#F37021]/20 blur-[130px]" />
+        <div className="pointer-events-none absolute -bottom-32 -right-32 h-[520px] w-[520px] rounded-full bg-[#D99B26]/15 blur-[140px]" />
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="bg-white py-8 px-6 sm:px-10 shadow-xl shadow-stone-200/50 rounded-3xl border border-stone-200">
-          {/* Server Error Alert */}
-          {serverError && (
-            <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-start gap-3 text-sm">
-              <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-              <span>{serverError}</span>
-            </div>
-          )}
+      {/* Top Navigation Bar: Back to Home + Language Switcher */}
+      <header className="relative z-20 mx-auto flex w-full max-w-7xl items-center justify-between px-4 pt-5 sm:px-8 sm:pt-7">
+        <Link
+          href="/"
+          className="group inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs sm:text-sm font-semibold text-white/90 backdrop-blur-md transition-all duration-200 hover:border-[#F37021]/50 hover:bg-white/15 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4 text-[#F37021] transition-transform duration-200 group-hover:-translate-x-1" />
+          <span>{t.auth.backToHome}</span>
+        </Link>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            {/* Email Field */}
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-                {t.auth.emailLabel}
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-stone-400">
-                  <Mail className="w-5 h-5" />
+        {/* Compact VI | EN Switcher */}
+        <div
+          className="inline-flex items-center rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-md"
+          role="group"
+          aria-label="Language switcher"
+        >
+          <button
+            type="button"
+            onClick={() => setLocale('vi')}
+            className={`rounded-full px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+              locale === 'vi'
+                ? 'bg-[#F37021] text-white shadow-sm'
+                : 'text-white/70 hover:text-white'
+            }`}
+          >
+            VI
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocale('en')}
+            className={`rounded-full px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+              locale === 'en'
+                ? 'bg-[#F37021] text-white shadow-sm'
+                : 'text-white/70 hover:text-white'
+            }`}
+          >
+            EN
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split-Screen Container */}
+      <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center px-4 py-8 sm:px-8 lg:py-12">
+        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+          {/* Left Column: Editorial Brand Showcase (Desktop 7 cols) */}
+          <div className="hidden lg:col-span-7 lg:flex lg:flex-col lg:justify-center lg:pr-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#F37021]/40 bg-[#F37021]/15 px-3.5 py-1.5 text-xs font-bold uppercase tracking-widest text-[#FFB07C] mb-6">
+              <Sparkles className="h-3.5 w-3.5 text-[#F37021]" />
+              <span>{t.auth.welcomeBackBadge}</span>
+            </div>
+
+            <h1 className="font-display text-4xl xl:text-5xl font-bold leading-[1.15] tracking-tight text-[#FDFBF7] mb-5">
+              “{t.auth.brandTagline}”
+            </h1>
+
+            <p className="max-w-xl text-base leading-relaxed text-[#E8DDD5]/85 mb-9">
+              {t.auth.brandDesc}
+            </p>
+
+            {/* Featured Bakery Photography Card + 2 Glassmorphism Highlights */}
+            <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-md transition-all duration-300 hover:border-[#F37021]/40 hover:bg-white/15">
+                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#F37021]/20 text-[#F37021]">
+                  <Flame className="h-5 w-5" />
                 </div>
-                <input
-                  type="email"
-                  autoComplete="email"
-                  placeholder="name@cobibread.com"
-                  {...register('email')}
-                  className={`block w-full pl-11 pr-3 py-2.5 rounded-xl border text-stone-900 text-sm placeholder-stone-400 focus:outline-none transition-colors ${
-                    errors.email
-                      ? 'border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-2 focus:ring-red-200'
-                      : 'border-stone-300 focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20'
-                  }`}
+                <h2 className="text-sm font-bold text-white mb-1">
+                  {t.auth.highlight1Title}
+                </h2>
+                <p className="text-xs leading-relaxed text-white/70">
+                  {t.auth.highlight1Desc}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-md transition-all duration-300 hover:border-[#F37021]/40 hover:bg-white/15">
+                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <h2 className="text-sm font-bold text-white mb-1">
+                  {t.auth.highlight2Title}
+                </h2>
+                <p className="text-xs leading-relaxed text-white/70">
+                  {t.auth.highlight2Desc}
+                </p>
+              </div>
+            </div>
+
+            {/* Secondary Bakery Preview Strip */}
+            <div className="mt-6 flex items-center gap-4 max-w-xl rounded-2xl border border-white/10 bg-black/30 p-3.5 backdrop-blur-md">
+              <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-xl border border-white/15">
+                <Image
+                  src={BRAND_ASSETS.heroSecondaryImage}
+                  alt="Freshly baked Japanese bread"
+                  fill
+                  sizes="80px"
+                  className="object-cover"
                 />
               </div>
-              {errors.email && (
-                <p className="mt-1.5 text-xs text-red-600 font-medium">
-                  {errors.email.message}
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#F37021]">
+                  Hokkaido Milk & Natural Yeast
                 </p>
-              )}
+                <p className="text-xs text-white/80 line-clamp-2 mt-0.5">
+                  {locale === 'en'
+                    ? '5 flagship bakeries across Ho Chi Minh City & Hanoi serving fresh batches daily.'
+                    : 'Hệ thống 5 cửa hàng tại TP. Hồ Chí Minh & Hà Nội phục vụ mẻ bánh nóng mỗi ngày.'}
+                </p>
+              </div>
             </div>
+          </div>
 
-            {/* Password Field */}
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-                {t.auth.passwordLabel}
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-stone-400">
-                  <Lock className="w-5 h-5" />
+          {/* Right Column: Glassmorphic Login Form Card (Desktop 5 cols) */}
+          <div className="w-full max-w-md mx-auto lg:col-span-5 lg:max-w-none animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="relative overflow-hidden rounded-3xl border border-white/20 bg-[#FDFBF7]/95 p-6 sm:p-9 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.6)] backdrop-blur-xl">
+              {/* Top Accent Bar */}
+              <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#F37021] via-[#D99B26] to-[#F37021]" />
+
+              {/* Brand Logo & Heading */}
+              <div className="mb-7 text-center">
+                <Link href="/" className="inline-flex flex-col items-center group">
+                  <div className="relative h-14 w-36 transition-transform duration-300 group-hover:scale-105">
+                    <Image
+                      src={BRAND_ASSETS.logo}
+                      alt="Cobi Bread — Since 2019"
+                      fill
+                      sizes="144px"
+                      className="object-contain"
+                      priority
+                    />
+                  </div>
+                </Link>
+                <h2 className="mt-4 font-display text-2xl sm:text-[26px] font-bold text-[#231812]">
+                  {t.auth.loginHeading}
+                </h2>
+                <p className="mt-1.5 text-xs sm:text-sm text-[#6B5A4E]">
+                  {t.auth.loginSubtitle}
+                </p>
+              </div>
+
+              {/* Error Alert */}
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 p-3.5 text-xs sm:text-sm text-red-700 animate-in fade-in duration-200"
+                >
+                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                  <span className="font-medium">{error}</span>
                 </div>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  {...register('password')}
-                  className={`block w-full pl-11 pr-11 py-2.5 rounded-xl border text-stone-900 text-sm placeholder-stone-400 focus:outline-none transition-colors ${
-                    errors.password
-                      ? 'border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-2 focus:ring-red-200'
-                      : 'border-stone-300 focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20'
-                  }`}
-                />
+              )}
+
+              {/* Login Form */}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="login-email"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#4A3222] mb-1.5"
+                  >
+                    {t.auth.emailLabel}
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 transition-colors duration-200 ${
+                        focusedField === 'email' ? 'text-[#F37021]' : 'text-[#8E7A6B]'
+                      }`}
+                    />
+                    <input
+                      id="login-email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      spellCheck={false}
+                      required
+                      value={email}
+                      onFocus={() => setFocusedField('email')}
+                      onBlur={() => setFocusedField(null)}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="customer@cobibread.vn"
+                      className="w-full rounded-xl border border-[#E5DCD3] bg-white pl-10 pr-4 py-3 text-sm text-[#231812] placeholder:text-[#8E7A6B]/60 transition-all duration-200 focus:border-[#F37021] focus:outline-none focus:ring-2 focus:ring-[#F37021]/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#4A3222] mb-1.5"
+                  >
+                    {t.auth.passwordLabel}
+                  </label>
+                  <div className="relative">
+                    <Lock
+                      className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 transition-colors duration-200 ${
+                        focusedField === 'password' ? 'text-[#F37021]' : 'text-[#8E7A6B]'
+                      }`}
+                    />
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField(null)}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full rounded-xl border border-[#E5DCD3] bg-white pl-10 pr-11 py-3 text-sm text-[#231812] placeholder:text-[#8E7A6B]/60 transition-all duration-200 focus:border-[#F37021] focus:outline-none focus:ring-2 focus:ring-[#F37021]/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#8E7A6B] transition-colors hover:bg-[#F5EFE6] hover:text-[#231812] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="group relative mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#F37021] py-3.5 px-5 text-sm font-bold text-white shadow-lg shadow-[#F37021]/25 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#D95F16] hover:shadow-xl hover:shadow-[#F37021]/30 active:translate-y-0 disabled:opacity-60 disabled:pointer-events-none cursor-pointer"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{t.auth.loggingIn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{t.auth.loginBtn}</span>
+                      <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {/* Register Link */}
+              <div className="mt-6 border-t border-[#E8DFD5] pt-5 text-center">
+                <p className="text-xs sm:text-sm text-[#6B5A4E]">
+                  {t.auth.noAccount}{' '}
+                  <Link
+                    href="/register"
+                    className="font-bold text-[#F37021] underline-offset-4 hover:underline"
+                  >
+                    {t.auth.registerNewLink}
+                  </Link>
+                </p>
+              </div>
+
+              {/* Compact Collapsible Quick Demo Accounts Drawer */}
+              <div className="mt-4">
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-stone-400 hover:text-stone-600 transition-colors"
+                  onClick={() => setShowDemoAccounts((prev) => !prev)}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#E8DFD5] bg-[#F5EFE6]/70 px-3.5 py-2 text-[11px] font-semibold text-[#6B5A4E] transition-colors hover:border-[#D9CBB8] hover:bg-[#EFE6D8] hover:text-[#231812] cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Terminal className="h-3.5 w-3.5 text-[#F37021]" />
+                    {showDemoAccounts ? t.auth.quickDemoHide : t.auth.quickDemoToggle}
+                  </span>
+                  {showDemoAccounts ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
                 </button>
+
+                {showDemoAccounts && (
+                  <div className="mt-2 rounded-xl border border-[#3A281D] bg-[#231812] p-3 text-white animate-in fade-in slide-in-from-top-2 duration-200">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-white/60 mb-2">
+                      {t.auth.testAccountsTitle}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {DEMO_ACCOUNTS.map((acc) => (
+                        <button
+                          key={acc.role}
+                          type="button"
+                          onClick={() => fillDemo(acc.email, acc.password)}
+                          className={`rounded-lg border px-2 py-1.5 text-center transition-all cursor-pointer ${acc.badge}`}
+                        >
+                          <div className="text-[11px] font-bold">{acc.role}</div>
+                          <div className="text-[9px] opacity-75 truncate">{acc.email.split('@')[0]}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-              {errors.password && (
-                <p className="mt-1.5 text-xs text-red-600 font-medium">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full mt-2 py-3 px-4 rounded-xl font-semibold text-sm text-white bg-[#F37021] hover:bg-[#D95D14] active:bg-[#C2510F] transition-all shadow-md shadow-[#F37021]/20 disabled:opacity-70 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{t.auth.loggingIn}</span>
-                </>
-              ) : (
-                <>
-                  <span>{t.auth.loginBtn}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Quick Test Accounts Box */}
-          <div className="mt-8 pt-6 border-t border-stone-200">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
-              <KeyRound className="w-3.5 h-3.5 text-[#F37021]" />
-              {t.auth.testAccountsTitle}
-            </div>
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => fillQuickAccount('admin@cobibread.com')}
-                className="w-full text-left p-2.5 rounded-xl border border-stone-200 hover:border-purple-300 hover:bg-purple-50/50 transition-colors flex items-center justify-between text-xs cursor-pointer"
-              >
-                <div>
-                  <p className="font-semibold text-stone-900">{t.common.admin}</p>
-                  <p className="text-stone-500 font-mono">admin@cobibread.com</p>
-                </div>
-                <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 font-medium text-[10px]">
-                  /admin
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillQuickAccount('manager.q7@cobibread.com')}
-                className="w-full text-left p-2.5 rounded-xl border border-stone-200 hover:border-blue-300 hover:bg-blue-50/50 transition-colors flex items-center justify-between text-xs cursor-pointer"
-              >
-                <div>
-                  <p className="font-semibold text-stone-900">{t.common.manager} — Cobi Tower Q7</p>
-                  <p className="text-stone-500 font-mono">manager.q7@cobibread.com</p>
-                </div>
-                <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-medium text-[10px]">
-                  /manager
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillQuickAccount('customer@cobibread.com')}
-                className="w-full text-left p-2.5 rounded-xl border border-stone-200 hover:border-amber-300 hover:bg-amber-50/50 transition-colors flex items-center justify-between text-xs cursor-pointer"
-              >
-                <div>
-                  <p className="font-semibold text-stone-900">Khách Hàng</p>
-                  <p className="text-stone-500 font-mono">customer@cobibread.com</p>
-                </div>
-                <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-medium text-[10px]">
-                  / (Storefront)
-                </span>
-              </button>
             </div>
           </div>
         </div>
-      </div>
+      </main>
+
+      {/* Subtle Footer Note */}
+      <footer className="relative z-10 pb-5 text-center text-xs text-white/45">
+        © {new Date().getFullYear()} Cobi Bread Vietnam — Fresh Japanese Bakery Every Day
+      </footer>
     </div>
-  );
-}
-
-export function LoginForm() {
-  const { t } = useTranslation();
-  return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center">
-          <div className="flex items-center gap-2 text-stone-500 text-sm">
-            <Loader2 className="w-5 h-5 animate-spin text-[#F37021]" />
-            <span>{t.common.loading}</span>
-          </div>
-        </div>
-      }
-    >
-      <LoginFormContent />
-    </Suspense>
   );
 }
 

@@ -8,18 +8,30 @@ import { toast } from 'sonner';
 import {
   Boxes,
   Plus,
-  X,
   AlertTriangle,
   AlertCircle,
   CheckCircle2,
   Clock,
-  Loader2,
   RefreshCw,
   Store,
   Calendar,
   Search,
   PackageMinus,
 } from 'lucide-react';
+import {
+  PortalPageHeader,
+  PortalModal,
+  BranchSelect,
+  TableSkeleton,
+  EmptyState,
+} from '@/components/common';
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from '@/components/ui/select';
 import { branchesApi, inventoryApi, productsApi } from '@/services';
 import { Branch, CreateInventoryBatchInput, InventoryBatch, Product } from '@/types';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
@@ -270,87 +282,91 @@ export default function InventoryFefoBoard({
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formState.productId) {
+      toast.error(locale === 'en' ? 'Please select a product' : 'Vui lòng chọn sản phẩm');
+      return;
+    }
+    if (mode === 'ADMIN' && !formState.branchId && !branches[0]?.id) {
+      toast.error(locale === 'en' ? 'Please select a branch' : 'Vui lòng chọn chi nhánh nhận lô');
+      return;
+    }
+    const targetBranchId = formState.branchId || (mode === 'ADMIN' ? branches[0]?.id : '');
     const payload: CreateInventoryBatchInput = {
       productId: formState.productId,
       batchCode: formState.batchCode.trim().toUpperCase(),
       quantity: Number(formState.quantity),
       manufacturedAt: new Date(formState.manufacturedAt).toISOString(),
       expiresAt: new Date(formState.expiresAt).toISOString(),
-      ...(formState.branchId ? { branchId: formState.branchId } : {}),
+      ...(targetBranchId ? { branchId: targetBranchId } : {}),
     };
     createBatchMutation.mutate(payload);
   };
 
+  const handleRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(
+        locale === 'en' ? 'Failed to refresh FEFO batches' : 'Không thể làm mới danh sách lô FEFO'
+      );
+    } else {
+      toast.success(
+        locale === 'en' ? 'FEFO inventory refreshed' : 'Đã cập nhật dữ liệu kho lô FEFO'
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <span className="px-2.5 py-0.5 rounded-md bg-orange-50 text-[#F37021] text-[11px] font-bold uppercase tracking-wider">
-            {locale === 'en' ? 'FEFO Cold-Chain Stock Control' : 'Kiểm Soát Hạn Sử Dụng FEFO'}
-          </span>
+      <PortalPageHeader
+        badge={locale === 'en' ? 'FEFO Cold-Chain Stock Control' : 'Kiểm Soát Hạn Sử Dụng FEFO'}
+        title={
+          mode === 'ADMIN'
+            ? locale === 'en'
+              ? 'All-Branch FEFO Batch Inventory'
+              : 'Quản Lý Kho Lô Hàng FEFO Toàn Hệ Thống'
+            : locale === 'en'
+            ? `Branch FEFO Inventory${branchName ? ` — ${branchName}` : ''}`
+            : `Kho Lô Hàng FEFO${branchName ? ` — ${branchName}` : ''}`
+        }
+        description={
+          locale === 'en'
+            ? 'First-Expired, First-Out priority: Red (≤ 24h / Expired), Yellow (≤ 48h), Green (> 48h).'
+            : 'Ưu tiên xuất lô hết hạn trước (FEFO): Đỏ (≤ 24h hoặc hết hạn), Vàng (cận date ≤ 48h), Xanh (còn hạn).'
+        }
+        icon={<Boxes className="w-6 h-6" />}
+        actionLabel={locale === 'en' ? 'Import New Batch' : 'Nhập lô hàng mới'}
+        actionIcon={<Plus className="w-4 h-4" />}
+        onAction={openCreateModal}
+        rightSlot={
+          <>
+            {mode === 'ADMIN' && (
+              <BranchSelect
+                className="w-60"
+                triggerClassName="bg-[#F8F7F4]"
+                ariaLabel="Filter batches by branch"
+                value={selectedBranchId || 'ALL'}
+                onValueChange={(val) => {
+                  setSelectedBranchId(val === 'ALL' ? '' : val);
+                  setPage(1);
+                }}
+                branches={branches}
+                showCity
+                allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
+              />
+            )}
 
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] flex items-center gap-2">
-            <Boxes className="w-6 h-6 text-[#F37021]" />
-            <span>
-              {mode === 'ADMIN'
-                ? locale === 'en'
-                  ? 'All-Branch FEFO Batch Inventory'
-                  : 'Quản Lý Kho Lô Hàng FEFO Toàn Hệ Thống'
-                : locale === 'en'
-                ? `Branch FEFO Inventory${branchName ? ` — ${branchName}` : ''}`
-                : `Kho Lô Hàng FEFO${branchName ? ` — ${branchName}` : ''}`}
-            </span>
-          </h1>
-          <p className="text-xs text-stone-500">
-            {locale === 'en'
-              ? 'First-Expired, First-Out priority: Red (≤ 24h / Expired), Yellow (≤ 48h), Green (> 48h).'
-              : 'Ưu tiên xuất lô hết hạn trước (FEFO): Đỏ (≤ 24h hoặc hết hạn), Vàng (cận date ≤ 48h), Xanh (còn hạn).'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {mode === 'ADMIN' && (
-            <select
-              value={selectedBranchId}
-              onChange={(e) => {
-                setSelectedBranchId(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter batches by branch"
-              className="px-3.5 py-2 rounded-xl border border-black/10 bg-[#F8F7F4] text-xs font-bold text-[#231812] focus:outline-none focus:border-[#F37021]"
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isFetching}
+              className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
             >
-              <option value="">
-                {locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
-              </option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {getLocalizedBranchName(b, locale)} ({b.city})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{locale === 'en' ? 'Import New Batch' : 'Nhập lô hàng mới'}</span>
-          </button>
-        </div>
-      </div>
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Prominent FEFO Warning Banner */}
       {summaryCounts.nearExpiry > 0 && (
@@ -462,11 +478,7 @@ export default function InventoryFefoBoard({
       {/* Batches Table */}
       <div className="bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
         {isLoading ? (
-          <div className="p-6 space-y-3">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <div key={n} className="h-14 rounded-xl bg-stone-100 animate-pulse" />
-            ))}
-          </div>
+          <TableSkeleton rows={5} />
         ) : isError ? (
           <div className="p-10 text-center text-xs text-red-600">
             {locale === 'en'
@@ -474,14 +486,19 @@ export default function InventoryFefoBoard({
               : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
           </div>
         ) : paginatedBatches.length === 0 ? (
-          <div className="p-14 text-center space-y-2">
-            <Boxes className="w-10 h-10 text-stone-300 mx-auto" />
-            <p className="text-sm font-bold text-[#231812]">
-              {locale === 'en'
+          <EmptyState
+            icon={<Boxes className="w-6 h-6" />}
+            title={
+              locale === 'en'
                 ? 'No FEFO batches match this filter'
-                : 'Không có lô hàng nào khớp bộ lọc'}
-            </p>
-          </div>
+                : 'Không có lô hàng nào khớp bộ lọc'
+            }
+            description={
+              locale === 'en'
+                ? 'Try changing the quick filter or importing a new batch.'
+                : 'Hãy thử đổi bộ lọc hoặc bấm Nhập lô hàng mới.'
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm text-stone-700">
@@ -638,161 +655,119 @@ export default function InventoryFefoBoard({
       </div>
 
       {/* Import New Batch Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
+      <PortalModal
+        open={isModalOpen}
+        onOpenChange={setIsModalOpen}
+        title={locale === 'en' ? 'Import New FEFO Batch' : 'Nhập Lô Hàng Mới'}
+        icon={<Boxes className="w-4 h-4" />}
+        maxWidth="lg"
+        formId="import-batch-form"
+        isPending={createBatchMutation.isPending}
+        submitLabel={locale === 'en' ? 'Confirm Import' : 'Xác nhận nhập lô'}
+      >
+        <form
+          id="import-batch-form"
+          onSubmit={handleCreateSubmit}
+          className="space-y-4 text-xs sm:text-sm"
         >
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-black/10 space-y-5">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h3 className="text-lg font-bold text-[#231812] flex items-center gap-2">
-                <Boxes className="w-5 h-5 text-[#F37021]" />
-                <span>{locale === 'en' ? 'Import New FEFO Batch' : 'Nhập Lô Hàng Mới'}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+          {mode === 'ADMIN' && (
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+                {locale === 'en' ? 'Target Branch *' : 'Chi nhánh nhận lô *'}
+              </label>
+              <BranchSelect
+                ariaLabel="Select target branch"
+                value={formState.branchId}
+                onValueChange={(val) => setFormState({ ...formState, branchId: val })}
+                branches={branches}
+                showCity
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+              {locale === 'en' ? 'Product *' : 'Sản phẩm *'}
+            </label>
+            <Select value={formState.productId} onValueChange={handleProductChange}>
+              <SelectTrigger aria-label="Select product">
+                <SelectValue
+                  placeholder={locale === 'en' ? '-- Select product --' : '-- Chọn sản phẩm --'}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {products.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    [{p.sku}] {getLocalizedProductName(p, locale)} ({p.storageType})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Batch Code *' : 'Mã lô hàng *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formState.batchCode}
+                onChange={(e) => setFormState({ ...formState, batchCode: e.target.value })}
+                placeholder="BATCH-Q7-001"
+                className="h-10 w-full px-3 rounded-xl border border-stone-300 font-mono text-xs uppercase focus:outline-none focus:border-[#F37021]"
+              />
             </div>
 
-            <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs sm:text-sm">
-              {mode === 'ADMIN' && (
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Target Branch *' : 'Chi nhánh nhận lô *'}
-                  </label>
-                  <select
-                    required
-                    value={formState.branchId}
-                    onChange={(e) => setFormState({ ...formState, branchId: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {getLocalizedBranchName(b, locale)} ({b.city})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'Product *' : 'Sản phẩm *'}
-                </label>
-                <select
-                  required
-                  value={formState.productId}
-                  onChange={(e) => handleProductChange(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                >
-                  <option value="">
-                    {locale === 'en' ? '-- Select product --' : '-- Chọn sản phẩm --'}
-                  </option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      [{p.sku}] {getLocalizedProductName(p, locale)} ({p.storageType})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Batch Code *' : 'Mã lô hàng *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formState.batchCode}
-                    onChange={(e) => setFormState({ ...formState, batchCode: e.target.value })}
-                    placeholder="BATCH-Q7-001"
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs uppercase focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Quantity *' : 'Số lượng nhập *'}
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    value={formState.quantity}
-                    onChange={(e) =>
-                      setFormState({ ...formState, quantity: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 font-semibold focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Manufactured At *' : 'Ngày sản xuất *'}
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={formState.manufacturedAt}
-                    onChange={(e) =>
-                      setFormState({ ...formState, manufacturedAt: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Expires At *' : 'Hạn sử dụng *'}
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={formState.expiresAt}
-                    onChange={(e) => setFormState({ ...formState, expiresAt: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  {locale === 'en' ? 'Cancel' : 'Hủy'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={createBatchMutation.isPending}
-                  className="px-5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-xs shadow-md shadow-[#F37021]/20 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  {createBatchMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>
-                    {createBatchMutation.isPending
-                      ? locale === 'en'
-                        ? 'Saving...'
-                        : 'Đang lưu...'
-                      : locale === 'en'
-                      ? 'Confirm Import'
-                      : 'Xác nhận nhập lô'}
-                  </span>
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Quantity *' : 'Số lượng nhập *'}
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={formState.quantity}
+                onChange={(e) =>
+                  setFormState({ ...formState, quantity: Number(e.target.value) })
+                }
+                className="h-10 w-full px-3 rounded-xl border border-stone-300 font-semibold focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Manufactured At *' : 'Ngày sản xuất *'}
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={formState.manufacturedAt}
+                onChange={(e) =>
+                  setFormState({ ...formState, manufacturedAt: e.target.value })
+                }
+                className="h-10 w-full px-3 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Expires At *' : 'Hạn sử dụng *'}
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={formState.expiresAt}
+                onChange={(e) => setFormState({ ...formState, expiresAt: e.target.value })}
+                className="h-10 w-full px-3 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+          </div>
+        </form>
+      </PortalModal>
     </div>
   );
 }

@@ -61,7 +61,6 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   const { t, locale } = useTranslation();
 
   const storageInfo = getStorageBadge(product.storageType, locale);
-  const isOutOfStock = product.isActive === false;
 
   const primaryImage =
     product.images && product.images.length > 0
@@ -75,7 +74,6 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isOutOfStock) return;
     if (onAddToCart) {
       onAddToCart(product);
     } else {
@@ -109,11 +107,7 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
             <span>{storageInfo.label}</span>
           </span>
 
-          {isOutOfStock ? (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-800 text-white shadow-xs uppercase tracking-wider">
-              {t.productCard.outOfStock}
-            </span>
-          ) : product.isB2b ? (
+          {product.isB2b ? (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white shadow-xs uppercase tracking-wider">
               {t.productCard.b2bBadge}
             </span>
@@ -167,9 +161,8 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
 
           <button
             type="button"
-            disabled={isOutOfStock}
             onClick={handleAdd}
-            className="px-3.5 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:bg-stone-200 disabled:text-stone-400 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.productCard.addCart}</span>

@@ -16,6 +16,18 @@ import {
   Calendar,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
+import {
+  PortalPageHeader,
+  TableSkeleton,
+  EmptyState,
+} from '@/components/common';
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
 import { ordersApi, analyticsApi } from '@/services';
 import { Order, OrderStatus } from '@/types';
@@ -197,64 +209,54 @@ export function ManagerReportsView() {
   return (
     <PortalShell roleMode="MANAGER">
       <div className="space-y-6">
-        {/* Top Header & CSV Export Buttons */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F37021]">
-              {locale === 'en' ? 'Branch Performance & Reconciliation' : 'Báo Cáo & Đối Soát Chi Nhánh'}
-            </span>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] mt-0.5 flex items-center gap-2">
-              <FileSpreadsheet className="w-6 h-6 text-[#F37021]" />
-              <span>
-                {locale === 'en'
-                  ? 'Branch Revenue & Orders Report'
-                  : 'Báo Cáo Hiệu Suất & Xuất CSV Đơn Hàng'}
-              </span>
-            </h1>
-            <p className="text-xs text-stone-500 mt-0.5">
-              {locale === 'en'
-                ? 'Audit branch orders, daily revenue trends, and export Excel-compatible UTF-8 CSV files.'
-                : 'Đối soát doanh thu theo kỳ và tải xuống file CSV (chuẩn tiếng Việt UTF-8 BOM mở trực tiếp trên Excel).'}
-            </p>
-          </div>
+        <PortalPageHeader
+          badge={
+            locale === 'en' ? 'Branch Performance & Reconciliation' : 'Báo Cáo & Đối Soát Chi Nhánh'
+          }
+          title={
+            locale === 'en'
+              ? 'Branch Revenue & Orders Report'
+              : 'Báo Cáo Hiệu Suất & Xuất CSV Đơn Hàng'
+          }
+          description={
+            locale === 'en'
+              ? 'Audit branch orders, daily revenue trends, and export Excel-compatible UTF-8 CSV files.'
+              : 'Đối soát doanh thu theo kỳ và tải xuống file CSV (chuẩn tiếng Việt UTF-8 BOM mở trực tiếp trên Excel).'
+          }
+          icon={<FileSpreadsheet className="w-6 h-6" />}
+          actionLabel={locale === 'en' ? 'Export Orders CSV' : 'Xuất CSV Đơn Hàng'}
+          actionIcon={<Download className="w-4 h-4" />}
+          onAction={handleExportOrdersCsv}
+          rightSlot={
+            <>
+              <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
+                {([7, 30] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDays(d)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      days === d
+                        ? 'bg-[#231812] text-white'
+                        : 'text-stone-600 hover:text-[#231812]'
+                    }`}
+                  >
+                    {d} {locale === 'en' ? 'Days' : 'ngày'}
+                  </button>
+                ))}
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
-              {([7, 30] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    days === d
-                      ? 'bg-[#231812] text-white'
-                      : 'text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  {d} {locale === 'en' ? 'Days' : 'ngày'}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportDailyRevenueCsv}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#F37021]" />
-              <span>{locale === 'en' ? 'Export Revenue CSV' : 'Xuất CSV Doanh Thu'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportOrdersCsv}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{locale === 'en' ? 'Export Orders CSV' : 'Xuất CSV Đơn Hàng'}</span>
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={handleExportDailyRevenueCsv}
+                className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#F37021]" />
+                <span>{locale === 'en' ? 'Export Revenue CSV' : 'Xuất CSV Doanh Thu'}</span>
+              </button>
+            </>
+          }
+        />
 
         {/* 4 Summary Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -316,22 +318,27 @@ export function ManagerReportsView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | OrderStatus)}
-                aria-label="Filter order status"
-                className="px-3 py-1.5 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs font-bold text-[#231812]"
-              >
-                <option value="ALL">
-                  {locale === 'en' ? 'All Statuses' : 'Tất cả trạng thái'}
-                </option>
-                <option value="PENDING">PENDING</option>
-                <option value="CONFIRMED">CONFIRMED</option>
-                <option value="PROCESSING">PROCESSING</option>
-                <option value="SHIPPING">SHIPPING</option>
-                <option value="DELIVERED">DELIVERED</option>
-                <option value="CANCELLED">CANCELLED</option>
-              </select>
+              <div className="w-48">
+                <Select
+                  value={statusFilter}
+                  onValueChange={(val) => setStatusFilter(val as 'ALL' | OrderStatus)}
+                >
+                  <SelectTrigger aria-label="Filter order status" className="h-9 bg-[#F8F7F4]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">
+                      {locale === 'en' ? 'All Statuses' : 'Tất cả trạng thái'}
+                    </SelectItem>
+                    <SelectItem value="PENDING">PENDING</SelectItem>
+                    <SelectItem value="CONFIRMED">CONFIRMED</SelectItem>
+                    <SelectItem value="PROCESSING">PROCESSING</SelectItem>
+                    <SelectItem value="SHIPPING">SHIPPING</SelectItem>
+                    <SelectItem value="DELIVERED">DELIVERED</SelectItem>
+                    <SelectItem value="CANCELLED">CANCELLED</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
               <div className="relative w-56">
                 <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -340,24 +347,28 @@ export function ManagerReportsView() {
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={locale === 'en' ? 'Order code / customer...' : 'Mã đơn / tên khách...'}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+                  className="h-9 w-full pl-8 pr-3 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
                 />
               </div>
             </div>
           </div>
 
           {isLoading ? (
-            <div className="p-6 space-y-3">
-              {[1, 2, 3, 4].map((n) => (
-                <div key={n} className="h-12 rounded-xl bg-stone-100 animate-pulse" />
-              ))}
-            </div>
+            <TableSkeleton rows={4} />
           ) : filteredOrders.length === 0 ? (
-            <div className="p-12 text-center text-xs text-stone-400">
-              {locale === 'en'
-                ? 'No orders recorded in this period. Use "Export Revenue CSV" above to export daily revenue metrics.'
-                : 'Chưa có đơn hàng nào khớp bộ lọc. Bạn có thể bấm "Xuất CSV Doanh Thu" để tải bảng tổng hợp theo ngày.'}
-            </div>
+            <EmptyState
+              icon={<FileSpreadsheet className="w-6 h-6" />}
+              title={
+                locale === 'en'
+                  ? 'No orders recorded in this period'
+                  : 'Chưa có đơn hàng nào khớp bộ lọc'
+              }
+              description={
+                locale === 'en'
+                  ? 'Use "Export Revenue CSV" above to export daily revenue metrics.'
+                  : 'Bạn có thể bấm "Xuất CSV Doanh Thu" để tải bảng tổng hợp theo ngày.'
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">

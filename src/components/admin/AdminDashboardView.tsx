@@ -6,6 +6,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -37,6 +38,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
+import { PortalPageHeader } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { analyticsApi } from '@/services';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
@@ -92,63 +94,72 @@ export function AdminDashboardView() {
   const topProductsList = analytics?.topProducts ?? [];
   const maxProductRev = Math.max(...topProductsList.map((p) => Number(p?.revenue ?? 0)), 1);
 
+  const handleRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(
+        locale === 'en'
+          ? 'Unable to refresh dashboard analytics'
+          : 'Không thể làm mới dữ liệu thống kê'
+      );
+    } else {
+      toast.success(
+        locale === 'en' ? 'Dashboard analytics updated' : 'Đã cập nhật số liệu Dashboard'
+      );
+    }
+  };
+
   return (
     <PortalShell roleMode="ADMIN">
       <div className="space-y-6">
-        {/* Top Welcome & Period Filter Bar */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-md bg-orange-50 text-[#F37021] text-[11px] font-bold uppercase tracking-wider">
-                COBI BREAD ENTERPRISE BI
-              </span>
-              <span className="text-xs text-stone-400">•</span>
-              <span className="text-xs font-medium text-stone-500">
-                {locale === 'en' ? '5 Nationwide Branches' : 'Toàn hệ thống 5 chi nhánh'}
-              </span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] tracking-tight">
-              {locale === 'en'
-                ? `Welcome back, ${user.fullName}!`
-                : `Tổng Quan Quản Trị — ${user.fullName}`}
-            </h1>
-            <p className="text-xs text-stone-500">
-              {locale === 'en'
-                ? 'Real-time revenue, branch performance, category mix, traffic conversion, and FEFO stock risk.'
-                : 'Giám sát doanh thu, hiệu suất 5 chi nhánh, cơ cấu danh mục bánh, lưu lượng truy cập và cảnh báo lô hàng FEFO.'}
-            </p>
-          </div>
+        <PortalPageHeader
+          badge="COBI BREAD ENTERPRISE BI"
+          badgeExtra={
+            <span className="text-xs font-medium text-stone-500">
+              • {locale === 'en' ? '5 Nationwide Branches' : 'Toàn hệ thống 5 chi nhánh'}
+            </span>
+          }
+          title={
+            locale === 'en'
+              ? `Welcome back, ${user.fullName}!`
+              : `Tổng Quan Quản Trị — ${user.fullName}`
+          }
+          description={
+            locale === 'en'
+              ? 'Real-time revenue, branch performance, category mix, traffic conversion, and FEFO stock risk.'
+              : 'Giám sát doanh thu, hiệu suất 5 chi nhánh, cơ cấu danh mục bánh, lưu lượng truy cập và cảnh báo lô hàng FEFO.'
+          }
+          rightSlot={
+            <>
+              <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
+                {([7, 30, 90] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDays(d)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      days === d
+                        ? 'bg-[#231812] text-white shadow-2xs'
+                        : 'text-stone-600 hover:text-[#231812]'
+                    }`}
+                  >
+                    {d} {locale === 'en' ? 'Days' : 'ngày'}
+                  </button>
+                ))}
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* 7d | 30d | 90d Filter Pills */}
-            <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
-              {([7, 30, 90] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    days === d
-                      ? 'bg-[#231812] text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  {d} {locale === 'en' ? 'Days' : 'ngày'}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isFetching}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            </>
+          }
+        />
 
         {/* Error State Banner */}
         {isError && !isLoading && (

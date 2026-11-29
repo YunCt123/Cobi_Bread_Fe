@@ -26,12 +26,17 @@ export const API_ENDPOINTS = {
     BASE: '/orders',
     MY_ORDERS: '/orders/my-orders',
     STATUS: (id: string) => `/orders/${id}/status`,
+    ASSIGN_BRANCH: (id: string) => `/orders/${id}/assign-branch`,
   },
   USERS: {
     BASE: '/users',
     ME_PROFILE: '/users/me/profile',
     BY_ID: (id: string) => `/users/${id}`,
     STATUS: (id: string) => `/users/${id}/status`,
+    BRANCH: (id: string) => `/users/${id}/branch`,
+  },
+  UPLOADS: {
+    MEDIA: '/uploads/media',
   },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',

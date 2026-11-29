@@ -70,7 +70,6 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
   const handleQuickAdd = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
-    if (product.isActive === false) return;
     addItem(product, 1);
     const title = getLocalizedProductName(product, locale);
     toast.success(
@@ -236,10 +235,9 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
                       </span>
                       <button
                         type="button"
-                        disabled={product.isActive === false}
                         onClick={(e) => handleQuickAdd(e, product)}
                         title={t.productCard.addCart}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#231812] text-white hover:bg-[#F37021] disabled:bg-stone-200 disabled:text-stone-400 transition cursor-pointer"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#231812] text-white hover:bg-[#F37021] transition cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                       </button>

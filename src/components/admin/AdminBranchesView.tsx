@@ -12,17 +12,19 @@ import {
   MapPin,
   Clock,
   Phone,
-  Edit3,
-  Trash2,
-  X,
   ExternalLink,
   Power,
   ShoppingBag,
   Boxes,
-  Loader2,
-  AlertTriangle,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
+import {
+  PortalPageHeader,
+  PortalModal,
+  ConfirmDialog,
+  ActionButtons,
+  EmptyState,
+} from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, ordersApi, inventoryApi } from '@/services';
 import { Branch, CreateBranchInput, Order, InventoryBatch } from '@/types';
@@ -256,33 +258,23 @@ export function AdminBranchesView() {
   return (
     <PortalShell roleMode="ADMIN">
       <div className="space-y-6">
-        {/* Header Bar */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F37021]">
-              {locale === 'en' ? 'Nationwide Store Network' : 'Mạng Lưới Cửa Hàng Toàn Quốc'}
-            </span>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] mt-0.5">
-              {locale === 'en'
-                ? 'Manage 5 Cobi Bread Branches'
-                : 'Quản Lý 5 Chi Nhánh Cobi Bread'}
-            </h1>
-            <p className="text-xs text-stone-500 mt-0.5">
-              {locale === 'en'
-                ? 'Configure bilingual VI/EN store info, operating hours, hotline, Google Maps links, and live KPIs.'
-                : 'Cấu hình thông tin song ngữ VI/EN, giờ mở cửa, hotline, liên kết Google Maps và theo dõi Mini KPI.'}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 transition-all cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{locale === 'en' ? 'Add New Branch' : 'Thêm chi nhánh mới'}</span>
-          </button>
-        </div>
+        <PortalPageHeader
+          badge={locale === 'en' ? 'Nationwide Store Network' : 'Mạng Lưới Cửa Hàng Toàn Quốc'}
+          title={
+            locale === 'en'
+              ? 'Manage 5 Cobi Bread Branches'
+              : 'Quản Lý 5 Chi Nhánh Cobi Bread'
+          }
+          description={
+            locale === 'en'
+              ? 'Configure bilingual VI/EN store info, operating hours, hotline, Google Maps links, and live KPIs.'
+              : 'Cấu hình thông tin song ngữ VI/EN, giờ mở cửa, hotline, liên kết Google Maps và theo dõi Mini KPI.'
+          }
+          icon={<Store className="w-6 h-6" />}
+          actionLabel={locale === 'en' ? 'Add New Branch' : 'Thêm chi nhánh mới'}
+          actionIcon={<Plus className="w-4 h-4" />}
+          onAction={openAddModal}
+        />
 
         {/* Filter & Search Bar */}
         <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -345,12 +337,15 @@ export function AdminBranchesView() {
             ))}
           </div>
         ) : filteredBranches.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-black/5 p-12 text-center space-y-2">
-            <Store className="w-10 h-10 text-stone-300 mx-auto" />
-            <p className="text-sm font-bold text-[#231812]">
-              {locale === 'en' ? 'No branches found' : 'Không tìm thấy chi nhánh phù hợp'}
-            </p>
-          </div>
+          <EmptyState
+            icon={<Store className="w-6 h-6" />}
+            title={locale === 'en' ? 'No branches found' : 'Không tìm thấy chi nhánh phù hợp'}
+            description={
+              locale === 'en'
+                ? 'Try changing the city filter or search keyword.'
+                : 'Hãy thử đổi khu vực lọc hoặc từ khóa tìm kiếm.'
+            }
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredBranches.map((branch, idx) => {
@@ -482,25 +477,12 @@ export function AdminBranchesView() {
                       <ExternalLink className="w-3 h-3" />
                     </a>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(branch)}
-                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-orange-50 border border-stone-200 text-xs font-bold text-[#231812] hover:text-[#F37021] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>{locale === 'en' ? 'Edit' : 'Sửa'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setDeletingBranch(branch)}
-                        aria-label="Delete branch"
-                        className="p-1.5 rounded-lg bg-white hover:bg-red-50 border border-stone-200 text-stone-500 hover:text-red-600 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <ActionButtons
+                      onEdit={() => openEditModal(branch)}
+                      editLabel={locale === 'en' ? 'Edit' : 'Sửa'}
+                      onDelete={() => setDeletingBranch(branch)}
+                      deleteTitle={locale === 'en' ? 'Delete branch' : 'Xóa chi nhánh'}
+                    />
                   </div>
                 </div>
               );
@@ -510,240 +492,176 @@ export function AdminBranchesView() {
       </div>
 
       {/* Add / Edit Branch Bilingual Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-2xl w-full my-8 shadow-2xl border border-black/10 space-y-5">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h3 className="text-lg font-bold text-[#231812] flex items-center gap-2">
-                <Store className="w-5 h-5 text-[#F37021]" />
-                <span>
-                  {editingBranch
-                    ? locale === 'en'
-                      ? 'Edit Branch Information'
-                      : 'Chỉnh Sửa Thông Tin Chi Nhánh'
-                    : locale === 'en'
-                    ? 'Create New Branch'
-                    : 'Thêm Chi Nhánh Mới'}
-                </span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <PortalModal
+        open={isModalOpen}
+        onOpenChange={setIsModalOpen}
+        title={
+          editingBranch
+            ? locale === 'en'
+              ? 'Edit Branch Information'
+              : 'Chỉnh Sửa Thông Tin Chi Nhánh'
+            : locale === 'en'
+            ? 'Create New Branch'
+            : 'Thêm Chi Nhánh Mới'
+        }
+        icon={<Store className="w-4 h-4" />}
+        maxWidth="2xl"
+        formId="branch-form"
+        isPending={createMutation.isPending || updateMutation.isPending}
+        submitLabel={
+          editingBranch
+            ? locale === 'en'
+              ? 'Save Changes'
+              : 'Lưu cập nhật'
+            : locale === 'en'
+            ? 'Create Branch'
+            : 'Tạo chi nhánh'
+        }
+      >
+        <form id="branch-form" onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Branch Name (VI) *' : 'Tên chi nhánh (Tiếng Việt) *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="VD: Cobi Bread Tower Quận 7"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
             </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Branch Name (VI) *' : 'Tên chi nhánh (Tiếng Việt) *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="VD: Cobi Bread Tower Quận 7"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Branch Name (EN - nameEn)' : 'Tên chi nhánh (Tiếng Anh)'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.nameEn}
-                    onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
-                    placeholder="e.g. Cobi Bread Tower District 7"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Address (VI) *' : 'Địa chỉ (Tiếng Việt) *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    placeholder="69 Hoàng Văn Thái, Phường Tân Phú, Quận 7"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Address (EN - addressEn)' : 'Địa chỉ (Tiếng Anh)'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.addressEn}
-                    onChange={(e) => setFormData({ ...formData, addressEn: e.target.value })}
-                    placeholder="69 Hoang Van Thai St, Tan Phu Ward, Dist 7"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'City (VI) *' : 'Tỉnh / Thành phố *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Opening Hours *' : 'Giờ mở cửa *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.openHours}
-                    onChange={(e) => setFormData({ ...formData, openHours: e.target.value })}
-                    placeholder="07:00 - 22:00"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Hotline *' : 'Số điện thoại *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="028 5411 7799"
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'Google Maps URL' : 'Đường dẫn Google Maps'}
-                </label>
-                <input
-                  type="text"
-                  value={formData.mapUrl}
-                  onChange={(e) => setFormData({ ...formData, mapUrl: e.target.value })}
-                  placeholder="https://www.google.com/maps/search/?api=1&query=..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
-                />
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#F8F7F4] border border-black/5 flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="branchActive"
-                  checked={formData.isActive !== false}
-                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                  className="w-4 h-4 rounded text-[#F37021]"
-                />
-                <label htmlFor="branchActive" className="text-xs font-bold text-[#231812] cursor-pointer">
-                  {locale === 'en'
-                    ? 'Branch is active and accepting online orders'
-                    : 'Chi nhánh đang hoạt động và nhận đơn đặt bánh'}
-                </label>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  {locale === 'en' ? 'Cancel' : 'Hủy'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending || updateMutation.isPending}
-                  className="px-5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  {(createMutation.isPending || updateMutation.isPending) && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  )}
-                  <span>
-                    {editingBranch
-                      ? locale === 'en'
-                        ? 'Save Changes'
-                        : 'Lưu cập nhật'
-                      : locale === 'en'
-                      ? 'Create Branch'
-                      : 'Tạo chi nhánh'}
-                  </span>
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Branch Name (EN - nameEn)' : 'Tên chi nhánh (Tiếng Anh)'}
+              </label>
+              <input
+                type="text"
+                value={formData.nameEn}
+                onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
+                placeholder="e.g. Cobi Bread Tower District 7"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* Delete Confirmation AlertDialog */}
-      {deletingBranch && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          role="alertdialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-black/10 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-[#231812]">
-                  {locale === 'en' ? 'Delete Branch?' : 'Xác nhận xóa chi nhánh?'}
-                </h3>
-                <p className="text-xs text-stone-500">{deletingBranch.name}</p>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Address (VI) *' : 'Địa chỉ (Tiếng Việt) *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                placeholder="69 Hoàng Văn Thái, Phường Tân Phú, Quận 7"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
             </div>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Address (EN - addressEn)' : 'Địa chỉ (Tiếng Anh)'}
+              </label>
+              <input
+                type="text"
+                value={formData.addressEn}
+                onChange={(e) => setFormData({ ...formData, addressEn: e.target.value })}
+                placeholder="69 Hoang Van Thai St, Tan Phu Ward, Dist 7"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+          </div>
 
-            <p className="text-xs text-stone-600 leading-relaxed">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'City (VI) *' : 'Tỉnh / Thành phố *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Opening Hours *' : 'Giờ mở cửa *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.openHours}
+                onChange={(e) => setFormData({ ...formData, openHours: e.target.value })}
+                placeholder="07:00 - 22:00"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Hotline *' : 'Số điện thoại *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.phone}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                placeholder="028 5411 7799"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+              {locale === 'en' ? 'Google Maps URL' : 'Đường dẫn Google Maps'}
+            </label>
+            <input
+              type="text"
+              value={formData.mapUrl}
+              onChange={(e) => setFormData({ ...formData, mapUrl: e.target.value })}
+              placeholder="https://www.google.com/maps/search/?api=1&query=..."
+              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
+            />
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#F8F7F4] border border-black/5 flex items-center gap-3">
+            <input
+              type="checkbox"
+              id="branchActive"
+              checked={formData.isActive !== false}
+              onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+              className="w-4 h-4 rounded text-[#F37021]"
+            />
+            <label htmlFor="branchActive" className="text-xs font-bold text-[#231812] cursor-pointer">
               {locale === 'en'
-                ? 'Are you sure you want to delete this branch? Branches with existing orders or inventory batches cannot be removed.'
-                : 'Bạn có chắc chắn muốn xóa chi nhánh này? Nếu chi nhánh đang có đơn hàng hoặc lô hàng FEFO, hệ thống sẽ giữ lại để bảo toàn dữ liệu.'}
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeletingBranch(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-              >
-                {locale === 'en' ? 'Cancel' : 'Hủy bỏ'}
-              </button>
-              <button
-                type="button"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(deletingBranch.id)}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
-              >
-                {deleteMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{locale === 'en' ? 'Confirm Delete' : 'Xác nhận xóa'}</span>
-              </button>
-            </div>
+                ? 'Branch is active and accepting online orders'
+                : 'Chi nhánh đang hoạt động và nhận đơn đặt bánh'}
+            </label>
           </div>
-        </div>
-      )}
+        </form>
+      </PortalModal>
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmDialog
+        open={Boolean(deletingBranch)}
+        title={locale === 'en' ? 'Delete Branch?' : 'Xác nhận xóa chi nhánh?'}
+        subtitle={deletingBranch?.name}
+        description={
+          locale === 'en'
+            ? 'Are you sure you want to delete this branch? Branches with existing orders or inventory batches cannot be removed.'
+            : 'Bạn có chắc chắn muốn xóa chi nhánh này? Nếu chi nhánh đang có đơn hàng hoặc lô hàng FEFO, hệ thống sẽ giữ lại để bảo toàn dữ liệu.'
+        }
+        confirmLabel={locale === 'en' ? 'Confirm Delete' : 'Xác nhận xóa'}
+        variant="danger"
+        isPending={deleteMutation.isPending}
+        onCancel={() => setDeletingBranch(null)}
+        onConfirm={() => deletingBranch && deleteMutation.mutate(deletingBranch.id)}
+      />
     </PortalShell>
   );
 }
