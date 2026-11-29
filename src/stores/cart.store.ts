@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Product, StorageType } from '@/types';
+import type { OrderItem, Product, StorageType } from '@/types';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 
 export interface CartItem {
@@ -21,6 +21,7 @@ interface CartState {
   isOpen: boolean;
   isHydrated: boolean;
   addItem: (product: Product, quantity?: number) => void;
+  reorderItems: (orderItems: OrderItem[]) => number;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -133,6 +134,64 @@ export const useCartStore = create<CartState>()(
             isOpen: true,
           };
         });
+      },
+
+      reorderItems: (orderItems: OrderItem[]) => {
+        if (!Array.isArray(orderItems) || orderItems.length === 0) return 0;
+        let totalAdded = 0;
+
+        set((state) => {
+          const nextItems = [...state.items];
+
+          orderItems.forEach((oi) => {
+            if (!oi) return;
+            const productId = String(oi.productId || oi.product?.id || '').trim();
+            if (!productId) return;
+            const qty = sanitizePositiveInt(oi.quantity, 1);
+            totalAdded += qty;
+
+            const rawImg = oi.product?.images;
+            const resolvedImg = Array.isArray(rawImg)
+              ? rawImg[0] || BRAND_ASSETS.heroImage
+              : typeof rawImg === 'string' && rawImg
+              ? rawImg
+              : BRAND_ASSETS.heroImage;
+
+            const storageRaw = oi.product?.storageType;
+            const storageType: StorageType =
+              storageRaw === 'FROZEN' || storageRaw === 'AMBIENT' ? storageRaw : 'FRESH';
+
+            const existingIdx = nextItems.findIndex(
+              (item) => (item.productId || item.product?.id) === productId
+            );
+
+            if (existingIdx > -1) {
+              const prev = nextItems[existingIdx];
+              nextItems[existingIdx] = {
+                ...prev,
+                quantity: prev.quantity + qty,
+              };
+            } else {
+              nextItems.push({
+                productId,
+                name: oi.product?.name || 'Cobi Bread',
+                nameEn: oi.product?.nameEn ?? null,
+                slug: oi.product?.slug || productId,
+                price: sanitizeNonNegativePrice(oi.product?.price ?? oi.unitPrice),
+                image: resolvedImg,
+                storageType,
+                quantity: qty,
+              });
+            }
+          });
+
+          return {
+            items: nextItems,
+            isOpen: totalAdded > 0 ? true : state.isOpen,
+          };
+        });
+
+        return totalAdded;
       },
 
       removeItem: (productId: string) => {

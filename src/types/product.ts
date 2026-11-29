@@ -7,9 +7,6 @@ export interface Category {
   name: string;
   nameEn?: string | null;
   slug: string;
-  parentId?: string | null;
-  parent?: Category | null;
-  children?: Category[];
   displayOrder: number;
   _count?: {
     products: number;
@@ -22,7 +19,6 @@ export interface CreateCategoryInput {
   name: string;
   nameEn?: string;
   slug?: string;
-  parentId?: string | null;
   displayOrder?: number;
 }
 
@@ -55,6 +51,7 @@ export interface Product {
     displayOrder?: number;
   };
   price: number;
+  quantity?: number;
   netWeightG: number;
   storageType: StorageType;
   shelfLifeFrozenDays?: number | null;
@@ -96,6 +93,7 @@ export interface CreateProductInput {
   slug?: string;
   categoryId: string;
   price: number;
+  quantity?: number;
   netWeightG: number;
   storageType: StorageType;
   shelfLifeFrozenDays?: number | null;

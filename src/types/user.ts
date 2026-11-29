@@ -2,6 +2,15 @@ import type { Role } from './auth';
 
 export type { Role };
 
+export interface UserAddress {
+  id: string;
+  label?: string;
+  recipientName: string;
+  phone: string;
+  address: string;
+  isDefault?: boolean;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -10,6 +19,7 @@ export interface User {
   role: Role;
   isActive?: boolean;
   branchId?: string | null;
+  addresses?: UserAddress[] | null;
   branch?: {
     id: string;
     name: string;
@@ -25,6 +35,12 @@ export interface User {
   };
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface UpdateProfileInput {
+  fullName?: string;
+  phone?: string;
+  addresses?: UserAddress[];
 }
 
 export interface CreateUserInput {
@@ -44,6 +60,7 @@ export interface UpdateUserInput {
   branchId?: string | null;
   isActive?: boolean;
   password?: string;
+  addresses?: UserAddress[];
 }
 
 export type UserPayload = CreateUserInput;

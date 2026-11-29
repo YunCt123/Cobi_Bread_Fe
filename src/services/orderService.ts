@@ -17,11 +17,19 @@ export const orderService = {
     });
     return data;
   },
-  getAll: async (params?: { branchId?: string; status?: OrderStatus; lang?: string }): Promise<Order[]> => {
+  getAll: async (params?: {
+    branchId?: string;
+    status?: OrderStatus;
+    lang?: string;
+  }): Promise<Order[]> => {
     const { data } = await api.get<Order[]>(API_ENDPOINTS.ORDERS.BASE, { params });
     return data;
   },
-  getAllOrders: async (params?: { branchId?: string; status?: OrderStatus; lang?: string }): Promise<Order[]> => {
+  getAllOrders: async (params?: {
+    branchId?: string;
+    status?: OrderStatus;
+    lang?: string;
+  }): Promise<Order[]> => {
     return orderService.getAll(params);
   },
   updateStatus: async (id: string, status: OrderStatus): Promise<Order> => {
@@ -30,6 +38,12 @@ export const orderService = {
   },
   updateOrderStatus: async (id: string, status: OrderStatus): Promise<Order> => {
     return orderService.updateStatus(id, status);
+  },
+  assignBranch: async (id: string, branchId: string): Promise<Order> => {
+    const { data } = await api.patch<Order>(API_ENDPOINTS.ORDERS.ASSIGN_BRANCH(id), {
+      branchId,
+    });
+    return data;
   },
 };
 

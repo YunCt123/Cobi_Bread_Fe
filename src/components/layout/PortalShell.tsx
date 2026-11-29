@@ -260,35 +260,35 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       <div className="flex flex-col h-full bg-[#1C1410] text-[#FAF7F2] select-none">
         {/* Top Brand Area */}
         <div
-          className={`h-16 px-4 border-b border-white/10 flex items-center ${
+          className={`h-16 px-3.5 border-b border-white/10 flex items-center ${
             compact ? 'justify-center' : 'justify-between'
           }`}
         >
           <Link
             href={roleMode === 'ADMIN' ? '/admin' : '/manager'}
             onClick={() => mobile && setIsMobileOpen(false)}
-            className="flex items-center gap-3 min-w-0"
+            className="flex items-center gap-2.5"
           >
-            <img
-              src={BRAND_ASSETS.logo}
-              alt="COBI BREAD"
-              className="h-8 w-auto object-contain shrink-0"
-            />
+            <div className="h-9 w-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
+              <img
+                src={BRAND_ASSETS.logo}
+                alt="COBI BREAD"
+                className="h-full w-full object-contain"
+              />
+            </div>
             {!compact && (
-              <div className="min-w-0 pl-2.5 border-l border-white/15">
-                <span className="text-xs font-bold text-white tracking-tight block truncate">
-                  {roleMode === 'ADMIN' ? 'COBI HQ ADMIN' : 'BRANCH PORTAL'}
+              <div className="flex flex-col">
+                <span className="text-sm font-extrabold tracking-wide text-white whitespace-nowrap leading-tight">
+                  COBI BREAD
                 </span>
-                <span className="text-[10px] font-semibold text-[#F37021] uppercase tracking-wider block truncate">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F37021] whitespace-nowrap leading-tight mt-0.5">
                   {roleMode === 'ADMIN'
                     ? locale === 'en'
-                      ? 'Enterprise Console'
-                      : 'Quản Trị Hệ Thống'
-                    : user?.branch
-                    ? getLocalizedBranchName(user.branch, locale)
+                      ? 'HQ ADMIN PORTAL'
+                      : 'QUẢN TRỊ HỆ THỐNG'
                     : locale === 'en'
-                    ? 'Branch Manager'
-                    : 'Quản Lý Chi Nhánh'}
+                    ? 'BRANCH PORTAL'
+                    : 'QUẢN LÝ CHI NHÁNH'}
                 </span>
               </div>
             )}

@@ -5,6 +5,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { QuickSearchModal } from '@/components/storefront/QuickSearchModal';
 import { 
   MapPin, 
   ChevronDown, 
@@ -22,16 +24,12 @@ import {
   ClipboardList
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
-import { useBranchStore } from '@/stores/branch.store';
 import { useCartStore } from '@/stores/cart.store';
-import { branchesApi, categoriesApi } from '@/services';
-import { Branch, Category } from '@/types';
+import { categoriesApi } from '@/services';
+import { Category } from '@/types';
 import { BRAND_ASSETS, getCategoryThumbnail } from '@/data/cobi-content';
 import {
   useTranslation,
-  getLocalizedBranchName,
-  getLocalizedBranchAddress,
-  getLocalizedBranchCity,
   getLocalizedCategoryName,
 } from '@/i18n';
 
@@ -39,17 +37,14 @@ export function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isAuthenticated, logout } = useAuthStore();
-  const { selectedBranch, setSelectedBranch, setBranches } = useBranchStore();
   const { openCart, getTotalItems } = useCartStore();
   const { t, locale, setLocale } = useTranslation();
 
   const mounted = useMounted();
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState(false);
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     const handleScroll = () => {
@@ -60,55 +55,19 @@ export function Header() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Fetch branches
-  const { data: branches = [] } = useQuery<Branch[]>({
-    queryKey: ['branches', locale],
-    queryFn: () => branchesApi.getBranches(locale),
-  });
-
   // Fetch categories
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ['categories', locale],
     queryFn: () => categoriesApi.getAll(locale),
   });
 
-  // Sync branches & refresh selectedBranch metadata on locale change
-  useEffect(() => {
-    if (branches.length > 0) {
-      setBranches(branches);
-      if (!selectedBranch) {
-        const defaultBranch = branches.find((b) => b.id === user?.branchId) || branches[0];
-        setSelectedBranch(defaultBranch);
-      } else {
-        const refreshed = branches.find((b) => b.id === selectedBranch.id);
-        if (
-          refreshed &&
-          (refreshed.name !== selectedBranch.name ||
-            refreshed.nameEn !== selectedBranch.nameEn ||
-            refreshed.address !== selectedBranch.address ||
-            refreshed.addressEn !== selectedBranch.addressEn)
-        ) {
-          setSelectedBranch(refreshed);
-        }
-      }
-    }
-  }, [branches, selectedBranch, user?.branchId, setBranches, setSelectedBranch]);
-
   const handleLogout = () => {
     logout();
+    toast.success(t.accountCenter.logoutSuccessToast);
     router.push('/');
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      setIsSearchOpen(false);
-      router.push(`/products?search=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  };
-
   const totalCartItems = mounted ? getTotalItems() : 0;
-  const activeBranch = mounted ? selectedBranch : null;
 
   return (
     <>
@@ -192,70 +151,14 @@ export function Header() {
 
             <span className="text-stone-700">|</span>
 
-            {/* Branch Selector Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIsBranchDropdownOpen(!isBranchDropdownOpen)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700/80 text-amber-200 text-[11px] font-semibold transition-all cursor-pointer"
-              >
-                <MapPin className="w-3 h-3 text-[#F37021] shrink-0" />
-                <span className="truncate max-w-[140px] sm:max-w-[180px]">
-                  {activeBranch ? getLocalizedBranchName(activeBranch, locale) : t.common.selectBranch}
-                </span>
-                <ChevronDown className="w-3 h-3 text-stone-400" />
-              </button>
-
-              {isBranchDropdownOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setIsBranchDropdownOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white border border-stone-200 text-stone-800 shadow-2xl z-50 py-2 overflow-hidden">
-                    <div className="px-3.5 py-2 border-b border-stone-100 flex items-center justify-between text-[11px] font-bold text-stone-500 uppercase">
-                      <span>{t.common.chooseServingBranch}</span>
-                      <Link
-                        href="/stores"
-                        onClick={() => setIsBranchDropdownOpen(false)}
-                        className="text-[#F37021] hover:underline"
-                      >
-                        {t.common.fiveStores}
-                      </Link>
-                    </div>
-                    {branches.map((b) => {
-                      const branchDisplayName = getLocalizedBranchName(b, locale);
-                      const branchDisplayAddress = getLocalizedBranchAddress(b, locale);
-                      const branchDisplayCity = getLocalizedBranchCity(b, locale);
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedBranch(b);
-                            setIsBranchDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-4 py-2.5 flex items-start gap-2.5 hover:bg-orange-50/70 transition-colors cursor-pointer ${
-                            activeBranch?.id === b.id
-                              ? 'bg-orange-50 font-bold text-[#231812]'
-                              : 'text-stone-700'
-                          }`}
-                        >
-                          <MapPin
-                            className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
-                              activeBranch?.id === b.id ? 'text-[#F37021]' : 'text-stone-400'
-                            }`}
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold leading-tight">{branchDisplayName}</p>
-                            <p className="text-[11px] text-stone-500 truncate mt-0.5">
-                              {branchDisplayAddress}, {branchDisplayCity}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+            {/* 5 Store Locations Link */}
+            <Link
+              href="/stores"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700/80 text-amber-200 text-[11px] font-semibold transition-all"
+            >
+              <MapPin className="w-3 h-3 text-[#F37021] shrink-0" />
+              <span>{t.common.fiveStores}</span>
+            </Link>
           </div>
         </div>
       </div>
@@ -475,7 +378,11 @@ export function Header() {
               {/* Auth / Profile Area */}
               {mounted && isAuthenticated && user ? (
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 shadow-2xs">
+                  <Link
+                    href="/account/profile"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 hover:border-[#F37021] shadow-2xs transition-colors"
+                    title={t.accountCenter.title}
+                  >
                     <div className="w-7 h-7 rounded-lg bg-[#F37021] text-white font-bold flex items-center justify-center text-xs">
                       {user.fullName.charAt(0).toUpperCase()}
                     </div>
@@ -487,7 +394,7 @@ export function Header() {
                         {user.role}
                       </span>
                     </div>
-                  </div>
+                  </Link>
 
                   {user.role === 'ADMIN' && (
                     <Link
@@ -550,38 +457,8 @@ export function Header() {
             </div>
           </div>
 
-          {/* Quick Search Bar Drawer */}
-          {isSearchOpen && (
-            <div className="pt-3 pb-1 border-t border-stone-200 mt-2 animate-in fade-in duration-150">
-              <form onSubmit={handleSearchSubmit} className="relative max-w-xl mx-auto flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder={t.common.searchPlaceholder}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    autoFocus
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-xs cursor-pointer"
-                >
-                  {t.common.searchBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSearchOpen(false)}
-                  aria-label={t.common.close}
-                  className="p-2 text-stone-400 hover:text-stone-700 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </form>
-            </div>
-          )}
+          {/* Quick Search Modal with Debounced Live Suggestions */}
+          <QuickSearchModal open={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
 
           {/* Mobile Drawer Navigation */}
           {isMobileMenuOpen && (

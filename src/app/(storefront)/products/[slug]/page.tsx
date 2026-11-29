@@ -4,6 +4,9 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { ProductDetailSkeleton } from '@/components/common/Skeletons';
+import { EmptyState } from '@/components/common/EmptyState';
 import {
   ChevronRight,
   Thermometer,
@@ -42,7 +45,6 @@ export default function ProductDetailPage() {
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
-  const [addedFeedback, setAddedFeedback] = useState(false);
 
   const { data: product, isLoading, isError } = useQuery<Product>({
     queryKey: ['product', slug, locale],
@@ -51,30 +53,25 @@ export default function ProductDetailPage() {
   });
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center py-20">
-        <div className="flex flex-col items-center gap-3 text-stone-500">
-          <Loader2 className="w-8 h-8 animate-spin text-[#F37021]" />
-          <p className="text-sm font-semibold">{t.productDetail.loadingText}</p>
-        </div>
-      </div>
-    );
+    return <ProductDetailSkeleton />;
   }
 
   if (isError || !product) {
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="bg-white rounded-3xl p-8 max-w-md text-center space-y-4 border border-stone-200 shadow-xs">
-          <h2 className="font-display text-xl font-bold text-[#231812]">
-            {t.productDetail.notFoundTitle}
-          </h2>
-          <p className="text-xs text-stone-500">{t.productDetail.notFoundDesc}</p>
-          <Link
-            href="/products"
-            className="inline-block px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
-          >
-            {t.productDetail.backToMenu}
-          </Link>
+        <div className="w-full max-w-md">
+          <EmptyState
+            title={t.productDetail.notFoundTitle}
+            description={t.productDetail.notFoundDesc}
+            action={
+              <Link
+                href="/products"
+                className="inline-block px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
+              >
+                {t.productDetail.backToMenu}
+              </Link>
+            }
+          />
         </div>
       </div>
     );
@@ -91,24 +88,14 @@ export default function ProductDetailPage() {
 
   const handleAddToCart = () => {
     addItem(product, quantity);
-    setAddedFeedback(true);
-    setTimeout(() => setAddedFeedback(false), 2500);
+    toast.success(
+      `${t.productDetail.addedToastPrefix} ${quantity} ${t.productDetail.addedToastMid} ${productName} ${t.productDetail.addedToastSuffix}`
+    );
   };
 
   return (
     <div className="bg-[#FAF7F2] min-h-screen py-8 sm:py-12">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Toast feedback */}
-        {addedFeedback && (
-          <div className="fixed bottom-6 right-6 z-40 bg-[#231812] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold border border-white/10 animate-in fade-in slide-in-from-bottom-5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              {t.productDetail.addedToastPrefix} {quantity} {t.productDetail.addedToastMid}{' '}
-              {productName} {t.productDetail.addedToastSuffix}
-            </span>
-          </div>
-        )}
-
         {/* Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs text-stone-500 flex-wrap">
           <Link href="/" className="hover:text-[#F37021] transition-colors">

@@ -2,10 +2,12 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 import { Thermometer, Snowflake, Sun, Scale, Plus } from 'lucide-react';
 import { Product, StorageType } from '@/types';
 import { useCartStore } from '@/stores/cart.store';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { formatCurrencyVND } from '@/utils/format';
 import {
   useTranslation,
   Locale,
@@ -21,11 +23,8 @@ interface ProductCardProps {
   onAddToCart?: (product: Product) => void;
 }
 
-export function formatVND(amount: number): string {
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(amount);
+export function formatVND(amount?: number | string | null, locale: Locale = 'vi'): string {
+  return formatCurrencyVND(amount, locale);
 }
 
 export function getStorageBadge(storageType: StorageType, locale: Locale = 'vi') {
@@ -62,7 +61,6 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   const { t, locale } = useTranslation();
 
   const storageInfo = getStorageBadge(product.storageType, locale);
-  const isOutOfStock = product.isActive === false;
 
   const primaryImage =
     product.images && product.images.length > 0
@@ -76,19 +74,23 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isOutOfStock) return;
     if (onAddToCart) {
       onAddToCart(product);
     } else {
       addItem(product, 1);
+      toast.success(
+        `${t.productDetail.addedToastPrefix} 1 ${t.productDetail.addedToastMid} ${productTitle} ${t.productDetail.addedToastSuffix}`
+      );
     }
   };
 
   return (
     <div className="group relative bg-white rounded-3xl border border-stone-200/80 hover:border-[#F37021]/60 hover:shadow-xl hover:shadow-stone-900/5 transition-all duration-300 flex flex-col justify-between overflow-hidden">
-      
       {/* Product Image & Badges Container */}
-      <Link href={`/products/${product.slug}`} className="block relative aspect-[4/3] w-full overflow-hidden bg-stone-100">
+      <Link
+        href={`/products/${product.slug}`}
+        className="block relative aspect-[4/3] w-full overflow-hidden bg-stone-100"
+      >
         <img
           src={primaryImage}
           alt={productTitle}
@@ -98,18 +100,14 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
 
         {/* Top Badges */}
         <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-10">
-          {/* Storage Condition Badge */}
-          <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border shadow-2xs backdrop-blur-md ${storageInfo.className}`}>
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border shadow-2xs backdrop-blur-md ${storageInfo.className}`}
+          >
             {storageInfo.icon}
             <span>{storageInfo.label}</span>
           </span>
 
-          {/* Out of stock or B2B */}
-          {isOutOfStock ? (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-800 text-white shadow-xs uppercase tracking-wider">
-              {t.productCard.outOfStock}
-            </span>
-          ) : product.isB2b ? (
+          {product.isB2b ? (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white shadow-xs uppercase tracking-wider">
               {t.productCard.b2bBadge}
             </span>
@@ -128,7 +126,6 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
       {/* Product Details */}
       <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
         <div>
-          {/* Category & SKU */}
           <div className="flex items-center justify-between gap-2 text-xs text-stone-500 mb-1.5">
             <span className="font-semibold text-[#D95D14] truncate text-[11px]">
               {categoryName}
@@ -138,14 +135,12 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
             </span>
           </div>
 
-          {/* Title */}
           <Link href={`/products/${product.slug}`} className="block">
             <h3 className="text-sm sm:text-base font-bold text-[#231812] group-hover:text-[#F37021] transition-colors line-clamp-2 leading-snug">
               {productTitle}
             </h3>
           </Link>
 
-          {/* Short Description */}
           {productDesc && (
             <p className="mt-1.5 text-xs text-stone-500 line-clamp-2 leading-relaxed">
               {productDesc}
@@ -160,15 +155,14 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
               {t.productCard.priceLabel}
             </span>
             <span className="text-base sm:text-lg font-black text-[#F37021] tracking-tight">
-              {formatVND(product.price)}
+              {formatCurrencyVND(product.price, locale)}
             </span>
           </div>
 
           <button
             type="button"
-            disabled={isOutOfStock}
             onClick={handleAdd}
-            className="px-3.5 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:bg-stone-200 disabled:text-stone-400 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.productCard.addCart}</span>

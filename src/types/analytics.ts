@@ -9,11 +9,18 @@ export interface AdminOverviewAnalytics {
     ordersGrowth: number;
     aov: number;
     totalVisitors: number;
+    totalVisits?: number;
     conversionRate: number;
     expiringBatchesCount: number;
     expiredBatchesCount: number;
   };
   dailyRevenue: Array<{
+    date: string;
+    label: string;
+    revenue: number;
+    orders: number;
+  }>;
+  revenueSeries?: Array<{
     date: string;
     label: string;
     revenue: number;
@@ -34,10 +41,18 @@ export interface AdminOverviewAnalytics {
     revenue: number;
     percentage: number;
   }>;
+  categoryBreakdown?: Array<{
+    categoryId: string;
+    name: string;
+    nameEn?: string | null;
+    revenue: number;
+    percentage: number;
+  }>;
   trafficSeries: Array<{
     date: string;
     label: string;
     visitors: number;
+    visits?: number;
     orders: number;
   }>;
   topProducts: Array<{
@@ -65,6 +80,12 @@ export interface BranchOverviewAnalytics {
     expiringBatchesCount: number;
   };
   dailyRevenue: Array<{
+    date: string;
+    label: string;
+    revenue: number;
+    orders: number;
+  }>;
+  revenueSeries?: Array<{
     date: string;
     label: string;
     revenue: number;

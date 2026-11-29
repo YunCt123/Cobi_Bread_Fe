@@ -7,4 +7,5 @@ export * from './inventoryService';
 export * from './orderService';
 export * from './userService';
 export * from './analyticsService';
+export * from './uploadService';
 export * from '@/types';

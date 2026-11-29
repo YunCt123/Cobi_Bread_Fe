@@ -1,37 +1,40 @@
 'use client';
 
-import { getApiErrorMessage } from '@/utils/error';
-import { useMounted } from '@/hooks/useMounted';
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
-  ClipboardList,
-  ChevronRight,
-  ShoppingBag,
-  MapPin,
-  Clock,
-  CheckCircle2,
-  UserCheck,
   ArrowRight,
-  Truck,
-  Store,
-  XCircle,
-  Loader2,
-  RefreshCw,
-  LogIn,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Copy,
   CreditCard,
-  AlertCircle,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  Store,
+  Truck,
+  XCircle,
 } from 'lucide-react';
 import { ordersApi } from '@/services';
-import { Order, OrderStatus } from '@/types';
+import type { Order, OrderStatus } from '@/types';
 import { useAuthStore } from '@/stores/auth.store';
-import { formatVND } from '@/components/storefront/ProductCard';
+import { useCartStore } from '@/stores/cart.store';
+import { useMounted } from '@/hooks/useMounted';
+import { formatCurrencyVND, formatDateTime } from '@/utils/format';
+import { getApiErrorMessage } from '@/utils/error';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { EmptyState } from '@/components/common/EmptyState';
+import { OrderListSkeleton } from '@/components/common/Skeletons';
+import { OrderTrackingStepper } from './OrderTrackingStepper';
 import {
   useTranslation,
-  getLocalizedProductName,
   getLocalizedBranchName,
+  getLocalizedProductName,
 } from '@/i18n';
 
 const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
@@ -46,7 +49,8 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
 
 export function AccountOrdersView() {
   const queryClient = useQueryClient();
-  const { user, isAuthenticated } = useAuthStore();
+  const { isAuthenticated } = useAuthStore();
+  const { reorderItems } = useCartStore();
   const { t, locale } = useTranslation();
 
   const mounted = useMounted();
@@ -54,12 +58,6 @@ export function AccountOrdersView() {
     'ALL' | 'PENDING' | 'ACTIVE' | 'DELIVERED' | 'CANCELLED'
   >('ALL');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-
-  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
-    setToast({ text, type });
-    setTimeout(() => setToast(null), 3000);
-  };
 
   const {
     data: orders = [],
@@ -68,8 +66,8 @@ export function AccountOrdersView() {
     refetch,
     isFetching,
   } = useQuery<Order[]>({
-    queryKey: ['my-orders'],
-    queryFn: ordersApi.getMyOrders,
+    queryKey: ['my-orders', locale],
+    queryFn: () => ordersApi.getMyOrders(locale),
     enabled: Boolean(mounted && isAuthenticated),
   });
 
@@ -80,12 +78,11 @@ export function AccountOrdersView() {
       queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
-      showToast(t.ordersPage.cancelSuccessToast, 'success');
+      toast.success(t.ordersPage.cancelSuccessToast);
     },
     onError: (err: unknown) => {
       setConfirmCancelId(null);
-      const msg = getApiErrorMessage(err, "") || t.ordersPage.cancelErrorToast;
-      showToast(Array.isArray(msg) ? msg.join(', ') : msg, 'error');
+      toast.error(getApiErrorMessage(err, t.ordersPage.cancelErrorToast));
     },
   });
 
@@ -103,358 +100,283 @@ export function AccountOrdersView() {
     return t.checkoutPage.pickupMethodName;
   };
 
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success(t.orderStepper.copyCodeToast);
+    } catch {
+      toast.success(t.orderStepper.copyCodeToast);
+    }
+  };
+
+  const handleReorder = (order: Order) => {
+    const added = reorderItems(order.items ?? []);
+    if (added > 0) {
+      toast.success(t.orderStepper.reorderSuccessToast);
+    }
+  };
+
   return (
-    <div className="bg-[#FAF7F2] min-h-screen py-10 sm:py-16">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Toast */}
-        {toast && (
-          <div
-            className={`fixed bottom-6 right-6 z-40 px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold ${
-              toast.type === 'success' ? 'bg-emerald-700 text-white' : 'bg-red-700 text-white'
-            }`}
-          >
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-red-200" />
-            )}
-            <span>{toast.text}</span>
-          </div>
-        )}
-
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-xs text-stone-500">
-          <Link href="/" className="hover:text-[#F37021] transition-colors">
-            {t.common.home}
-          </Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <span className="font-semibold text-[#231812]">{t.common.orders}</span>
-        </nav>
-
-        {/* Header Card */}
-        <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-8 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[#F37021]">
-                {t.ordersPage.eyebrow}
-              </span>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#231812]">
-                {t.ordersPage.title}
-              </h1>
-              <p className="text-xs sm:text-sm text-stone-500">{t.ordersPage.subtitle}</p>
-            </div>
-
-            <div className="flex items-center gap-2 self-start sm:self-center">
-              {mounted && isAuthenticated && (
-                <button
-                  type="button"
-                  onClick={() => refetch()}
-                  disabled={isFetching}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-                  <span>{t.ordersPage.refreshBtn}</span>
-                </button>
-              )}
-
-              <Link
-                href="/products"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold transition-colors shrink-0"
-              >
-                <ShoppingBag className="w-4 h-4" />
-                <span>{t.ordersPage.ctaShop}</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* Auth notice */}
-          <div className="pt-4 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-            {mounted && isAuthenticated && user ? (
-              <div className="flex items-center gap-2 text-stone-700">
-                <UserCheck className="w-4 h-4 text-emerald-600" />
-                <span>{t.ordersPage.signedInAs}</span>
-                <strong className="text-[#231812]">
-                  {user.fullName} ({user.email})
-                </strong>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3 text-stone-600">
-                <span>{t.ordersPage.signInPrompt}</span>
-                <Link
-                  href="/login?redirect=/account/orders"
-                  className="font-bold text-[#F37021] hover:underline inline-flex items-center gap-1"
-                >
-                  <span>{t.ordersPage.loginNowBtn}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            )}
-          </div>
+    <div className="space-y-6">
+      {/* Header & Refresh Bar */}
+      <div className="rounded-3xl border border-[#E8DFD1] bg-white p-6 sm:p-8 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#231812]">
+            {t.ordersPage.title}
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-500 mt-1">{t.ordersPage.subtitle}</p>
         </div>
 
-        {/* Unauthenticated State */}
-        {mounted && !isAuthenticated ? (
-          <div className="bg-white rounded-3xl border border-stone-200/80 p-12 text-center space-y-4 shadow-xs">
-            <div className="w-16 h-16 rounded-full bg-orange-50 text-[#F37021] flex items-center justify-center mx-auto">
-              <LogIn className="w-8 h-8" />
-            </div>
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold text-[#231812]">
-                {t.checkoutPage.loginRequiredTitle}
-              </h2>
-              <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-                {t.ordersPage.signInPrompt}
-              </p>
-            </div>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="inline-flex items-center gap-1.5 rounded-2xl bg-stone-100 hover:bg-stone-200 px-4 py-2.5 text-xs font-bold text-stone-700 transition cursor-pointer self-start sm:self-center"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+          <span>{t.ordersPage.refreshBtn}</span>
+        </button>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'ALL' as const, label: t.ordersPage.filterAll },
+          { id: 'PENDING' as const, label: t.ordersPage.filterPending },
+          { id: 'ACTIVE' as const, label: t.ordersPage.filterConfirmed },
+          { id: 'DELIVERED' as const, label: t.ordersPage.filterDelivered },
+          { id: 'CANCELLED' as const, label: t.ordersPage.filterCancelled },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setStatusFilter(tab.id)}
+            className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+              statusFilter === tab.id
+                ? 'bg-[#231812] text-white border-[#231812]'
+                : 'bg-white text-stone-700 border-stone-200 hover:border-[#F37021] hover:text-[#F37021]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Loading / Error / Orders */}
+      {!mounted || isLoading ? (
+        <OrderListSkeleton count={3} />
+      ) : isError ? (
+        <div className="bg-white rounded-3xl border border-red-200 p-8 text-center text-xs text-red-700 space-y-3">
+          <p>{t.ordersPage.errorLoading}</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 rounded-xl bg-red-600 text-white font-bold cursor-pointer"
+          >
+            {t.ordersPage.refreshBtn}
+          </button>
+        </div>
+      ) : visibleOrders.length === 0 ? (
+        <EmptyState
+          icon={<ClipboardList className="w-6 h-6" />}
+          title={t.ordersPage.emptyTitle}
+          description={t.ordersPage.emptyDesc}
+          action={
             <Link
-              href="/login?redirect=/account/orders"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors"
+              href="/products"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold transition-colors"
             >
-              <span>{t.ordersPage.loginNowBtn}</span>
-              <ArrowRight className="w-4 h-4 text-[#F37021]" />
+              <ShoppingBag className="w-4 h-4" />
+              <span>{t.ordersPage.ctaShop}</span>
+              <ArrowRight className="w-4 h-4" />
             </Link>
-          </div>
-        ) : (
-          <>
-            {/* Filter Pills */}
-            <div className="flex flex-wrap items-center gap-2">
-              {[
-                { id: 'ALL' as const, label: t.ordersPage.filterAll },
-                { id: 'PENDING' as const, label: t.ordersPage.filterPending },
-                { id: 'ACTIVE' as const, label: t.ordersPage.filterConfirmed },
-                { id: 'DELIVERED' as const, label: t.ordersPage.filterDelivered },
-                { id: 'CANCELLED' as const, label: t.ordersPage.filterCancelled },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
-                    statusFilter === tab.id
-                      ? 'bg-[#231812] text-white border-[#231812]'
-                      : 'bg-white text-stone-700 border-stone-200 hover:border-[#F37021] hover:text-[#F37021]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+          }
+        />
+      ) : (
+        <div className="space-y-5">
+          {visibleOrders.map((order) => {
+            const statusClass =
+              STATUS_BADGE_CLASSES[order.status] ||
+              'bg-stone-100 text-stone-700 border-stone-200';
+            const statusLabel = t.ordersPage.statuses[order.status] || order.status;
 
-            {/* Loading / Error / Orders */}
-            {!mounted || isLoading ? (
-              <div className="bg-white rounded-3xl border border-stone-200 p-12 text-center flex flex-col items-center gap-3 text-stone-500">
-                <Loader2 className="w-7 h-7 animate-spin text-[#F37021]" />
-                <span className="text-xs font-semibold">{t.common.loading}</span>
-              </div>
-            ) : isError ? (
-              <div className="bg-white rounded-3xl border border-red-200 p-8 text-center text-xs text-red-700 space-y-3">
-                <p>{t.ordersPage.errorLoading}</p>
-                <button
-                  type="button"
-                  onClick={() => refetch()}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white font-bold cursor-pointer"
-                >
-                  {t.ordersPage.refreshBtn}
-                </button>
-              </div>
-            ) : visibleOrders.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-stone-200/80 p-12 text-center space-y-4 shadow-xs">
-                <div className="w-16 h-16 rounded-full bg-orange-50 text-[#F37021] flex items-center justify-center mx-auto">
-                  <ClipboardList className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h2 className="font-display text-xl font-bold text-[#231812]">
-                    {t.ordersPage.emptyTitle}
-                  </h2>
-                  <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-                    {t.ordersPage.emptyDesc}
-                  </p>
-                </div>
-                <Link
-                  href="/products"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold transition-colors"
-                >
-                  <span>{t.ordersPage.ctaShop}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {visibleOrders.map((order) => {
-                  const statusClass =
-                    STATUS_BADGE_CLASSES[order.status] ||
-                    'bg-stone-100 text-stone-700 border-stone-200';
-                  const statusLabel = t.ordersPage.statuses[order.status] || order.status;
+            return (
+              <div
+                key={order.id}
+                className="bg-white rounded-3xl border border-stone-200/80 p-6 shadow-2xs space-y-4"
+              >
+                {/* Top Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-stone-100">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#F37021] bg-orange-50 px-3 py-1 rounded-full border border-orange-200">
+                      <span>
+                        {t.ordersPage.orderCode}: {order.orderCode}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCode(order.orderCode)}
+                        title={t.orderStepper.copyCodeTitle}
+                        className="p-0.5 hover:text-[#231812] transition-colors cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                    <span className="text-xs text-stone-500">
+                      {formatDateTime(order.createdAt, locale)}
+                    </span>
+                  </div>
 
-                  return (
-                    <div
-                      key={order.id}
-                      className="bg-white rounded-3xl border border-stone-200/80 p-6 shadow-xs space-y-4"
-                    >
-                      {/* Top Header */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-stone-100">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="text-xs font-mono font-bold text-[#F37021] bg-orange-50 px-3 py-1 rounded-full border border-orange-200">
-                            {t.ordersPage.orderCode}: {order.orderCode}
-                          </span>
-                          <span className="text-xs text-stone-500">
-                            {new Date(order.createdAt).toLocaleString(
-                              locale === 'en' ? 'en-US' : 'vi-VN'
-                            )}
-                          </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border ${statusClass}`}
+                  >
+                    {order.status === 'DELIVERED' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : order.status === 'CANCELLED' ? (
+                      <XCircle className="w-3.5 h-3.5" />
+                    ) : (
+                      <Clock className="w-3.5 h-3.5" />
+                    )}
+                    <span>{statusLabel}</span>
+                  </span>
+                </div>
+
+                {/* Visual Order Tracking Stepper */}
+                <OrderTrackingStepper status={order.status} />
+
+                {/* Order Meta */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#FAF7F2] rounded-2xl p-3.5 border border-stone-200/60">
+                  <div className="flex items-center gap-2 text-stone-700">
+                    <MapPin className="w-4 h-4 text-[#F37021] shrink-0" />
+                    <span className="shrink-0">{t.ordersPage.branchLabel}</span>
+                    <strong className="text-[#231812] truncate">
+                      {order.branch
+                        ? getLocalizedBranchName(order.branch, locale)
+                        : 'Cobi Bread'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center gap-2 text-stone-700">
+                    {order.deliveryType === 'PICKUP' ? (
+                      <Store className="w-4 h-4 text-[#F37021] shrink-0" />
+                    ) : (
+                      <Truck className="w-4 h-4 text-[#F37021] shrink-0" />
+                    )}
+                    <span className="shrink-0">{t.ordersPage.methodLabel}</span>
+                    <strong className="text-[#231812] truncate">
+                      {getDeliveryLabel(order.deliveryType)}
+                    </strong>
+                  </div>
+                  <div className="flex items-center gap-2 text-stone-700">
+                    <CreditCard className="w-4 h-4 text-[#F37021] shrink-0" />
+                    <span className="shrink-0">{t.ordersPage.paymentLabel}</span>
+                    <strong className="text-[#231812] truncate">
+                      {order.paymentMethod} •{' '}
+                      {order.paymentStatus === 'PAID'
+                        ? t.ordersPage.paymentPaid
+                        : t.ordersPage.paymentUnpaid}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <div className="space-y-2.5">
+                  {(order.items ?? []).map((item) => {
+                    const rawImg = item.product?.images;
+                    const itemImg = Array.isArray(rawImg)
+                      ? rawImg[0]
+                      : typeof rawImg === 'string' && rawImg
+                      ? rawImg
+                      : BRAND_ASSETS.heroImage;
+                    const itemName = item.product
+                      ? getLocalizedProductName(item.product, locale)
+                      : item.productId;
+
+                    return (
+                      <div key={item.id} className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={itemImg}
+                            alt={itemName}
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0 aspect-square"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#231812] truncate">
+                              {itemName}
+                            </p>
+                            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                              <span className="text-[11px] text-stone-600 font-medium">
+                                x{item.quantity} • {formatCurrencyVND(item.unitPrice, locale)}
+                              </span>
+                              {item.batch?.batchCode && (
+                                <span className="text-[10px] font-mono bg-stone-100 text-stone-600 px-1.5 py-0.5 rounded border border-stone-200">
+                                  {t.ordersPage.batchLabel} {item.batch.batchCode}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-
-                        <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border ${statusClass}`}
-                        >
-                          {order.status === 'DELIVERED' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          ) : order.status === 'CANCELLED' ? (
-                            <XCircle className="w-3.5 h-3.5" />
-                          ) : (
-                            <Clock className="w-3.5 h-3.5" />
-                          )}
-                          <span>{statusLabel}</span>
+                        <span className="text-xs font-bold text-[#231812] shrink-0 tabular-nums">
+                          {formatCurrencyVND(item.unitPrice * item.quantity, locale)}
                         </span>
                       </div>
+                    );
+                  })}
+                </div>
 
-                      {/* Order Meta */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#FAF7F2] rounded-2xl p-3.5 border border-stone-200/60">
-                        <div className="flex items-center gap-2 text-stone-700">
-                          <MapPin className="w-4 h-4 text-[#F37021] shrink-0" />
-                          <span className="shrink-0">{t.ordersPage.branchLabel}</span>
-                          <strong className="text-[#231812] truncate">
-                            {order.branch
-                              ? getLocalizedBranchName(order.branch, locale)
-                              : 'Cobi Bread'}
-                          </strong>
-                        </div>
-                        <div className="flex items-center gap-2 text-stone-700">
-                          {order.deliveryType === 'PICKUP' ? (
-                            <Store className="w-4 h-4 text-[#F37021] shrink-0" />
-                          ) : (
-                            <Truck className="w-4 h-4 text-[#F37021] shrink-0" />
-                          )}
-                          <span className="shrink-0">{t.ordersPage.methodLabel}</span>
-                          <strong className="text-[#231812] truncate">
-                            {getDeliveryLabel(order.deliveryType)}
-                          </strong>
-                        </div>
-                        <div className="flex items-center gap-2 text-stone-700">
-                          <CreditCard className="w-4 h-4 text-[#F37021] shrink-0" />
-                          <span className="shrink-0">{t.ordersPage.paymentLabel}</span>
-                          <strong className="text-[#231812] truncate">
-                            {order.paymentMethod} •{' '}
-                            {order.paymentStatus === 'PAID'
-                              ? t.ordersPage.paymentPaid
-                              : t.ordersPage.paymentUnpaid}
-                          </strong>
-                        </div>
-                      </div>
+                {/* Footer Total + Reorder + Cancel Action */}
+                <div className="pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-stone-600">
+                      {t.ordersPage.totalPaid}
+                    </span>
+                    <span className="text-base font-black text-[#F37021] tabular-nums">
+                      {formatCurrencyVND(order.totalAmount, locale)}
+                    </span>
+                  </div>
 
-                      {/* Items */}
-                      <div className="space-y-2.5">
-                        {order.items.map((item) => {
-                          const rawImg = item.product?.images;
-                          const itemImg = Array.isArray(rawImg)
-                            ? rawImg[0]
-                            : typeof rawImg === 'string' && rawImg
-                            ? rawImg
-                            : BRAND_ASSETS.heroImage;
-                          const itemName = item.product
-                            ? getLocalizedProductName(item.product, locale)
-                            : item.productId;
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Buy Again Button */}
+                    <button
+                      type="button"
+                      onClick={() => handleReorder(order)}
+                      className="px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{t.orderStepper.reorderBtn}</span>
+                    </button>
 
-                          return (
-                            <div key={item.id} className="flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <img
-                                  src={itemImg}
-                                  alt={itemName}
-                                  className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-[#231812] truncate">
-                                    {itemName}
-                                  </p>
-                                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                    <span className="text-[11px] text-stone-600 font-medium">
-                                      x{item.quantity} • {formatVND(item.unitPrice)}
-                                    </span>
-                                    {item.batch?.batchCode && (
-                                      <span className="text-[10px] font-mono bg-stone-100 text-stone-600 px-1.5 py-0.5 rounded border border-stone-200">
-                                        {t.ordersPage.batchLabel} {item.batch.batchCode}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                              <span className="text-xs font-bold text-[#231812] shrink-0">
-                                {formatVND(item.unitPrice * item.quantity)}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* Footer Total + Cancel Action */}
-                      <div className="pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-stone-600">
-                            {t.ordersPage.totalPaid}
-                          </span>
-                          <span className="text-base font-black text-[#F37021]">
-                            {formatVND(order.totalAmount)}
-                          </span>
-                        </div>
-
-                        {order.status === 'PENDING' && (
-                          <div>
-                            {confirmCancelId === order.id ? (
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs text-red-700 font-medium">
-                                  {t.ordersPage.cancelConfirmText}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmCancelId(null)}
-                                  className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold cursor-pointer"
-                                >
-                                  {t.common.close}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={cancelMutation.isPending}
-                                  onClick={() => cancelMutation.mutate(order.id)}
-                                  className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  {cancelMutation.isPending && (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  )}
-                                  <span>{t.ordersPage.cancelOrderBtn}</span>
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmCancelId(order.id)}
-                                className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                              >
-                                <XCircle className="w-3.5 h-3.5" />
-                                <span>{t.ordersPage.cancelOrderBtn}</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                    {/* Cancel Order Button (only when PENDING) */}
+                    {order.status === 'PENDING' && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelId(order.id)}
+                        className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>{t.ordersPage.cancelOrderBtn}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            )}
-          </>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Confirm Cancel Order Dialog */}
+      <ConfirmDialog
+        open={Boolean(confirmCancelId)}
+        title={t.orderStepper.cancelConfirmTitle}
+        description={t.orderStepper.cancelConfirmDesc}
+        confirmLabel={t.ordersPage.cancelOrderBtn}
+        isPending={cancelMutation.isPending}
+        onConfirm={() => {
+          if (confirmCancelId) {
+            cancelMutation.mutate(confirmCancelId);
+          }
+        }}
+        onCancel={() => setConfirmCancelId(null)}
+      />
     </div>
   );
 }

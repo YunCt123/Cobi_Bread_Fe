@@ -1,10 +1,12 @@
 'use client';
 
+import { formatNumber, formatCurrencyVND } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -20,9 +22,6 @@ import {
 } from 'recharts';
 import {
   Store,
-  MapPin,
-  Clock,
-  Phone,
   DollarSign,
   ClipboardList,
   Truck,
@@ -33,6 +32,7 @@ import {
   Boxes,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
+import { PortalPageHeader } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, authApi, analyticsApi } from '@/services';
 import { Branch } from '@/types';
@@ -85,6 +85,7 @@ export function ManagerDashboardView() {
   const {
     data: analytics,
     isLoading,
+    isError,
     isFetching,
     refetch,
   } = useQuery({
@@ -102,87 +103,123 @@ export function ManagerDashboardView() {
   }
 
   const kpis = analytics?.kpis;
+  const dailyRevenueSeries = analytics?.dailyRevenue ?? analytics?.revenueSeries ?? [];
+  const storageBreakdownSeries = analytics?.storageBreakdown ?? [];
+  const topProductsList = analytics?.topProducts ?? [];
   const branchName = branchDetails
     ? getLocalizedBranchName(branchDetails, locale)
     : user.branch
     ? getLocalizedBranchName(user.branch, locale)
     : 'Cobi Bread Branch';
 
+  const handleRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(
+        locale === 'en'
+          ? 'Unable to refresh branch analytics'
+          : 'Không thể làm mới số liệu chi nhánh'
+      );
+    } else {
+      toast.success(
+        locale === 'en' ? 'Branch dashboard refreshed' : 'Đã cập nhật số liệu chi nhánh'
+      );
+    }
+  };
+
   return (
     <PortalShell roleMode="MANAGER">
       <div className="space-y-6">
-        {/* Top Branch Banner + 7d/30d Switcher */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-md bg-orange-50 text-[#F37021] text-[11px] font-bold uppercase tracking-wider">
-                BRANCH OPERATIONS CONSOLE
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#231812]">
-                <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                {branchName}
-              </span>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812]">
-              {locale === 'en'
-                ? `Branch Dashboard — ${user.fullName}`
-                : `Bảng Điều Khiển Chi Nhánh — ${user.fullName}`}
-            </h1>
-
-            {(branchDetails || user.branch) && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#F37021]" />
-                  {branchDetails
+        <PortalPageHeader
+          badge="BRANCH OPERATIONS CONSOLE"
+          badgeExtra={
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#231812]">
+              <Store className="w-3.5 h-3.5 text-[#F37021]" />
+              {branchName}
+            </span>
+          }
+          title={
+            locale === 'en'
+              ? `Branch Dashboard — ${user.fullName}`
+              : `Bảng Điều Khiển Chi Nhánh — ${user.fullName}`
+          }
+          description={
+            branchDetails || user.branch
+              ? `${
+                  branchDetails
                     ? getLocalizedBranchAddress(branchDetails, locale)
-                    : user.branch?.address}
-                </span>
-                {(branchDetails?.openHours || user.branch?.openHours) && (
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                    {branchDetails?.openHours || user.branch?.openHours}
-                  </span>
-                )}
-                {(branchDetails?.phone || user.branch?.phone) && (
-                  <span className="flex items-center gap-1 font-mono">
-                    <Phone className="w-3.5 h-3.5 text-[#F37021]" />
-                    {branchDetails?.phone || user.branch?.phone}
-                  </span>
-                )}
+                    : user.branch?.address || ''
+                }${
+                  branchDetails?.openHours || user.branch?.openHours
+                    ? ` • ${branchDetails?.openHours || user.branch?.openHours}`
+                    : ''
+                }${
+                  branchDetails?.phone || user.branch?.phone
+                    ? ` • ${branchDetails?.phone || user.branch?.phone}`
+                    : ''
+                }`
+              : undefined
+          }
+          rightSlot={
+            <>
+              <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
+                {([7, 30] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDays(d)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      days === d
+                        ? 'bg-[#231812] text-white shadow-2xs'
+                        : 'text-stone-600 hover:text-[#231812]'
+                    }`}
+                  >
+                    {d} {locale === 'en' ? 'Days' : 'ngày'}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center bg-[#F8F7F4] p-1 rounded-xl border border-black/5">
-              {([7, 30] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    days === d
-                      ? 'bg-[#231812] text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  {d} {locale === 'en' ? 'Days' : 'ngày'}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isFetching}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            </>
+          }
+        />
+
+        {/* Error State Banner */}
+        {isError && !isLoading && (
+          <div className="rounded-2xl border border-red-200 bg-red-50/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-bold text-red-900">
+                  {locale === 'en'
+                    ? 'Unable to load branch analytics'
+                    : 'Không thể tải dữ liệu thống kê chi nhánh'}
+                </h3>
+                <p className="text-xs text-red-700 mt-0.5">
+                  {locale === 'en'
+                    ? 'Please check your network or click Retry to reload branch metrics.'
+                    : 'Vui lòng kiểm tra kết nối hoặc bấm Thử lại để nạp dữ liệu chi nhánh.'}
+                </p>
+              </div>
             </div>
-
             <button
               type="button"
               onClick={() => refetch()}
-              disabled={isFetching}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-black/10 text-xs font-bold text-[#231812] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shrink-0 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'Retry' : 'Thử lại'}</span>
             </button>
           </div>
-        </div>
+        )}
 
         {/* 4 KPI Cards */}
         {isLoading || !kpis ? (
@@ -208,12 +245,12 @@ export function ManagerDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#231812] tabular-nums">
-                  {formatVND(kpis.todayRevenue)}
+                  {formatCurrencyVND(kpis?.todayRevenue)}
                 </p>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
                   {locale === 'en'
-                    ? `${days}d total: ${formatVND(kpis.periodRevenue)}`
-                    : `Tổng ${days} ngày: ${formatVND(kpis.periodRevenue)}`}
+                    ? `${days}d total: ${formatCurrencyVND(kpis?.periodRevenue)}`
+                    : `Tổng ${days} ngày: ${formatCurrencyVND(kpis?.periodRevenue)}`}
                 </span>
               </div>
             </div>
@@ -233,7 +270,7 @@ export function ManagerDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#F37021] tabular-nums">
-                  {kpis.pendingOrdersCount}{' '}
+                  {formatNumber(kpis?.pendingOrdersCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'orders' : 'đơn'}
                   </span>
@@ -260,15 +297,15 @@ export function ManagerDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-[#231812] tabular-nums">
-                  {kpis.shippingOrdersCount}{' '}
+                  {formatNumber(kpis?.shippingOrdersCount)}{' '}
                   <span className="text-xs font-semibold text-stone-500">
                     {locale === 'en' ? 'active' : 'đơn đang chạy'}
                   </span>
                 </p>
                 <span className="text-[11px] font-medium text-emerald-700 mt-1 block">
                   {locale === 'en'
-                    ? `${kpis.completedOrdersCount} delivered`
-                    : `${kpis.completedOrdersCount} đơn đã hoàn tất`}
+                    ? `${formatNumber(kpis?.completedOrdersCount)} delivered`
+                    : `${formatNumber(kpis?.completedOrdersCount)} đơn đã hoàn tất`}
                 </span>
               </div>
             </Link>
@@ -288,7 +325,7 @@ export function ManagerDashboardView() {
               </div>
               <div>
                 <p className="text-xl font-black text-red-600 tabular-nums">
-                  {kpis.expiringBatchesCount}{' '}
+                  {formatNumber(kpis?.expiringBatchesCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'batches' : 'lô bánh'}
                   </span>
@@ -332,7 +369,7 @@ export function ManagerDashboardView() {
               {mounted && analytics ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
-                    data={analytics.dailyRevenue}
+                    data={dailyRevenueSeries}
                     margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
                   >
                     <defs>
@@ -398,7 +435,7 @@ export function ManagerDashboardView() {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={analytics.storageBreakdown}
+                      data={storageBreakdownSeries}
                       dataKey="revenue"
                       nameKey={locale === 'en' ? 'labelEn' : 'labelVi'}
                       cx="50%"
@@ -407,7 +444,7 @@ export function ManagerDashboardView() {
                       outerRadius={86}
                       paddingAngle={4}
                     >
-                      {analytics.storageBreakdown.map((entry, idx) => (
+                      {storageBreakdownSeries.map((entry, idx) => (
                         <Cell
                           key={entry.storageType}
                           fill={STORAGE_COLORS[idx % STORAGE_COLORS.length]}
@@ -473,7 +510,7 @@ export function ManagerDashboardView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {(analytics?.topProducts || []).map((prod, idx) => {
+                  {topProductsList.map((prod, idx) => {
                     const badge = getStorageBadge(prod.storageType, locale);
                     return (
                       <tr key={prod.productId} className="hover:bg-stone-50/70">
@@ -497,10 +534,10 @@ export function ManagerDashboardView() {
                           </span>
                         </td>
                         <td className="px-5 py-3.5 text-right font-bold tabular-nums text-[#231812]">
-                          {prod.unitsSold.toLocaleString('vi-VN')}
+                          {formatNumber(prod?.unitsSold)}
                         </td>
                         <td className="px-5 py-3.5 text-right font-black text-[#F37021] tabular-nums">
-                          {formatVND(prod.revenue)}
+                          {formatCurrencyVND(prod?.revenue)}
                         </td>
                       </tr>
                     );

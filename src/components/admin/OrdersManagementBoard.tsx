@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -27,6 +28,12 @@ import {
 import { branchesApi, ordersApi } from '@/services';
 import { Branch, Order, OrderStatus } from '@/types';
 import { formatVND } from '@/components/storefront/ProductCard';
+import {
+  BranchSelect,
+  PortalPageHeader,
+  TableSkeleton,
+  EmptyState,
+} from '@/components/common';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import {
   useTranslation,
@@ -87,11 +94,10 @@ export default function OrdersManagementBoard({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Fetch 5 branches for Admin branch selector
+  // Fetch 5 branches for branch assignment & filter
   const { data: branches = [] } = useQuery<Branch[]>({
     queryKey: ['branches', locale],
     queryFn: () => branchesApi.getBranches(locale),
-    enabled: mode === 'ADMIN',
   });
 
   // Fetch orders with 15s automatic polling
@@ -160,6 +166,38 @@ export default function OrdersManagementBoard({
         getApiErrorMessage(
           err,
           locale === 'en' ? 'Failed to update order status' : 'Không thể cập nhật trạng thái đơn'
+        )
+      );
+    },
+    onSettled: () => {
+      setUpdatingOrderId(null);
+    },
+  });
+
+  const assignBranchMutation = useMutation({
+    mutationFn: ({ orderId, branchId }: { orderId: string; branchId: string }) =>
+      ordersApi.assignBranch(orderId, branchId),
+    onMutate: ({ orderId }) => {
+      setUpdatingOrderId(orderId);
+    },
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      const assignedName = updated.branch
+        ? getLocalizedBranchName(updated.branch, locale)
+        : branches.find((b) => b.id === updated.branchId)?.name || 'Cobi Bread';
+      toast.success(
+        locale === 'en'
+          ? `Assigned order ${updated.orderCode} to ${assignedName}`
+          : `Đã điều phối đơn ${updated.orderCode} về ${assignedName}`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Failed to assign branch' : 'Không thể điều phối chi nhánh'
         )
       );
     },
@@ -263,73 +301,74 @@ export default function OrdersManagementBoard({
     }
   };
 
+  const handleRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(
+        locale === 'en' ? 'Failed to refresh orders' : 'Không thể làm mới danh sách đơn hàng'
+      );
+    } else {
+      toast.success(
+        locale === 'en' ? 'Order list refreshed' : 'Đã cập nhật danh sách đơn hàng mới nhất'
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-md bg-orange-50 text-[#F37021] text-[11px] font-bold uppercase tracking-wider">
-              {mode === 'ADMIN' ? 'HQ Order Center' : 'Branch Fulfillment'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
-            </span>
-          </div>
+      <PortalPageHeader
+        badge={mode === 'ADMIN' ? 'HQ Order Center' : 'Branch Fulfillment'}
+        badgeExtra={
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
+          </span>
+        }
+        title={
+          mode === 'ADMIN'
+            ? locale === 'en'
+              ? 'All-Branch Order Management'
+              : 'Quản Lý Đơn Hàng Toàn Hệ Thống'
+            : locale === 'en'
+            ? `Branch Orders${branchName ? ` — ${branchName}` : ''}`
+            : `Đơn Hàng Chi Nhánh${branchName ? ` — ${branchName}` : ''}`
+        }
+        description={
+          locale === 'en'
+            ? '1-click status transitions, branch dispatching, FEFO batch inspection, and printable packing slips.'
+            : 'Duyệt đơn 1-click, điều phối chi nhánh, kiểm tra lô bánh FEFO xuất kho và in phiếu soạn bánh.'
+        }
+        icon={<ClipboardList className="w-6 h-6" />}
+        rightSlot={
+          <>
+            {mode === 'ADMIN' && (
+              <BranchSelect
+                className="w-60"
+                triggerClassName="bg-[#F8F7F4]"
+                ariaLabel="Filter by branch"
+                value={selectedBranchId || 'ALL'}
+                onValueChange={(val) => {
+                  setSelectedBranchId(val === 'ALL' ? '' : val);
+                  setPage(1);
+                }}
+                branches={branches}
+                showCity
+                allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
+              />
+            )}
 
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] flex items-center gap-2">
-            <ClipboardList className="w-6 h-6 text-[#F37021]" />
-            <span>
-              {mode === 'ADMIN'
-                ? locale === 'en'
-                  ? 'All-Branch Order Management'
-                  : 'Quản Lý Đơn Hàng Toàn Hệ Thống'
-                : locale === 'en'
-                ? `Branch Orders${branchName ? ` — ${branchName}` : ''}`
-                : `Đơn Hàng Chi Nhánh${branchName ? ` — ${branchName}` : ''}`}
-            </span>
-          </h1>
-          <p className="text-xs text-stone-500">
-            {locale === 'en'
-              ? '1-click status transitions, FEFO batch allocation inspection, and printable packing slips.'
-              : 'Duyệt đơn 1-click, kiểm tra lô bánh FEFO xuất kho, xem timeline và in phiếu soạn bánh.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {mode === 'ADMIN' && (
-            <select
-              value={selectedBranchId}
-              onChange={(e) => {
-                setSelectedBranchId(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by branch"
-              className="px-3.5 py-2 rounded-xl border border-black/10 bg-[#F8F7F4] text-xs font-bold text-[#231812] focus:outline-none focus:border-[#F37021]"
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isFetching}
+              className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              <option value="">
-                {locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
-              </option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {getLocalizedBranchName(b, locale)} ({b.city})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-          </button>
-        </div>
-      </div>
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Status Tabs + Search Bar */}
       <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -412,29 +451,25 @@ export default function OrdersManagementBoard({
       {/* Data Table */}
       <div className="bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
         {isLoading ? (
-          <div className="p-6 space-y-3">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <div key={n} className="h-16 rounded-xl bg-stone-100 animate-pulse" />
-            ))}
-          </div>
+          <TableSkeleton rows={5} />
         ) : isError ? (
           <div className="p-12 text-center text-xs text-red-600">
             {t.ordersPage.errorLoading}
           </div>
         ) : paginatedOrders.length === 0 ? (
-          <div className="p-14 text-center space-y-2">
-            <ClipboardList className="w-10 h-10 text-stone-300 mx-auto" />
-            <p className="text-sm font-bold text-[#231812]">
-              {locale === 'en'
+          <EmptyState
+            icon={<ClipboardList className="w-6 h-6" />}
+            title={
+              locale === 'en'
                 ? 'No orders match the current filter'
-                : 'Không có đơn hàng nào khớp bộ lọc'}
-            </p>
-            <p className="text-xs text-stone-500">
-              {locale === 'en'
+                : 'Không có đơn hàng nào khớp bộ lọc'
+            }
+            description={
+              locale === 'en'
                 ? 'Try clearing the search query or switching status tabs.'
-                : 'Hãy thử đổi tab trạng thái hoặc xóa từ khóa tìm kiếm.'}
-            </p>
-          </div>
+                : 'Hãy thử đổi tab trạng thái hoặc xóa từ khóa tìm kiếm.'
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
@@ -446,11 +481,9 @@ export default function OrdersManagementBoard({
                   <th className="px-4 py-3.5">
                     {locale === 'en' ? 'Customer' : 'Khách Hàng'}
                   </th>
-                  {mode === 'ADMIN' && (
-                    <th className="px-4 py-3.5">
-                      {locale === 'en' ? 'Branch' : 'Chi Nhánh'}
-                    </th>
-                  )}
+                  <th className="px-4 py-3.5">
+                    {locale === 'en' ? 'Fulfillment Branch' : 'Chi Nhánh Xử Lý'}
+                  </th>
                   <th className="px-4 py-3.5">
                     {locale === 'en' ? 'Items & FEFO Batch' : 'Món Bánh & Lô FEFO'}
                   </th>
@@ -482,9 +515,7 @@ export default function OrdersManagementBoard({
                         </button>
                         <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
                           <Clock className="w-3 h-3" />
-                          {new Date(order.createdAt).toLocaleString(
-                            locale === 'en' ? 'en-US' : 'vi-VN'
-                          )}
+                          {formatDateTime(order.createdAt, locale)}
                         </span>
                       </td>
 
@@ -500,20 +531,64 @@ export default function OrdersManagementBoard({
                         </span>
                       </td>
 
-                      {mode === 'ADMIN' && (
-                        <td className="px-4 py-4 whitespace-nowrap text-xs">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
-                            <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                            {order.branch
-                              ? getLocalizedBranchName(order.branch, locale)
-                              : 'Cobi Bread'}
-                          </span>
-                        </td>
-                      )}
+                      <td className="px-4 py-4 whitespace-nowrap text-xs">
+                        {!order.branchId && !order.branch ? (
+                          <div className="space-y-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              <Store className="w-3 h-3 text-amber-600" />
+                              {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
+                            </span>
+                            <BranchSelect
+                              className="w-48"
+                              triggerClassName="h-8 border-amber-300 text-[11px]"
+                              ariaLabel="Assign branch"
+                              disabled={isUpdating}
+                              value=""
+                              placeholder={
+                                locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
+                              }
+                              onValueChange={(val) => {
+                                if (val) {
+                                  assignBranchMutation.mutate({ orderId: order.id, branchId: val });
+                                }
+                              }}
+                              branches={branches}
+                            />
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
+                              <Store className="w-3.5 h-3.5 text-[#F37021]" />
+                              {order.branch
+                                ? getLocalizedBranchName(order.branch, locale)
+                                : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
+                            </span>
+                            {mode === 'ADMIN' &&
+                              (order.status === 'PENDING' || order.status === 'PAID') && (
+                                <BranchSelect
+                                  className="w-48"
+                                  triggerClassName="h-8 bg-[#F8F7F4] text-[11px] font-medium"
+                                  ariaLabel="Reassign branch"
+                                  disabled={isUpdating}
+                                  value={order.branchId || order.branch?.id || ''}
+                                  onValueChange={(val) => {
+                                    if (val && val !== order.branchId) {
+                                      assignBranchMutation.mutate({
+                                        orderId: order.id,
+                                        branchId: val,
+                                      });
+                                    }
+                                  }}
+                                  branches={branches}
+                                />
+                              )}
+                          </div>
+                        )}
+                      </td>
 
                       <td className="px-4 py-4 max-w-xs">
                         <div className="space-y-1">
-                          {order.items.slice(0, 2).map((item) => (
+                          {(order.items ?? []).slice(0, 2).map((item) => (
                             <div key={item.id} className="text-xs flex items-center gap-1.5">
                               <span className="font-bold text-[#231812] truncate">
                                 {item.quantity}x{' '}
@@ -528,9 +603,9 @@ export default function OrdersManagementBoard({
                               )}
                             </div>
                           ))}
-                          {order.items.length > 2 && (
+                          {(order.items ?? []).length > 2 && (
                             <span className="text-[11px] text-stone-400">
-                              +{order.items.length - 2}{' '}
+                              +{(order.items ?? []).length - 2}{' '}
                               {locale === 'en' ? 'more items' : 'món khác'}
                             </span>
                           )}
@@ -661,9 +736,7 @@ export default function OrdersManagementBoard({
                     {selectedOrder.orderCode}
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    {new Date(selectedOrder.createdAt).toLocaleString(
-                      locale === 'en' ? 'en-US' : 'vi-VN'
-                    )}
+                    {formatDateTime(selectedOrder.createdAt, locale)}
                   </p>
                 </div>
               </div>
@@ -760,12 +833,61 @@ export default function OrdersManagementBoard({
                   <span className="text-[10px] font-bold uppercase text-stone-400 block">
                     {locale === 'en' ? 'Fulfillment & Payment' : 'Chi nhánh & Thanh toán'}
                   </span>
-                  <p className="font-bold text-[#231812] flex items-center gap-1.5">
-                    <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                    {selectedOrder.branch
-                      ? getLocalizedBranchName(selectedOrder.branch, locale)
-                      : 'Cobi Bread'}
-                  </p>
+                  {!selectedOrder.branchId && !selectedOrder.branch ? (
+                    <div className="space-y-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        <Store className="w-3 h-3 text-amber-600" />
+                        {locale === 'en' ? 'Unassigned — Select Branch' : 'Chưa điều phối — Chọn chi nhánh'}
+                      </span>
+                      <BranchSelect
+                        triggerClassName="h-9 border-amber-300"
+                        ariaLabel="Assign branch in drawer"
+                        disabled={updatingOrderId === selectedOrder.id}
+                        value=""
+                        placeholder={
+                          locale === 'en'
+                            ? '-- Select fulfilling branch --'
+                            : '-- Chọn chi nhánh xử lý --'
+                        }
+                        onValueChange={(val) => {
+                          if (val) {
+                            assignBranchMutation.mutate({
+                              orderId: selectedOrder.id,
+                              branchId: val,
+                            });
+                          }
+                        }}
+                        branches={branches}
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <p className="font-bold text-[#231812] flex items-center gap-1.5">
+                        <Store className="w-3.5 h-3.5 text-[#F37021]" />
+                        {selectedOrder.branch
+                          ? getLocalizedBranchName(selectedOrder.branch, locale)
+                          : branches.find((b) => b.id === selectedOrder.branchId)?.name ||
+                            'Cobi Bread'}
+                      </p>
+                      {(selectedOrder.status === 'PENDING' || selectedOrder.status === 'PAID') && (
+                        <BranchSelect
+                          triggerClassName="h-9 text-[11px]"
+                          ariaLabel="Change branch in drawer"
+                          disabled={updatingOrderId === selectedOrder.id}
+                          value={selectedOrder.branchId || selectedOrder.branch?.id || ''}
+                          onValueChange={(val) => {
+                            if (val && val !== selectedOrder.branchId) {
+                              assignBranchMutation.mutate({
+                                orderId: selectedOrder.id,
+                                branchId: val,
+                              });
+                            }
+                          }}
+                          branches={branches}
+                        />
+                      )}
+                    </div>
+                  )}
                   <p className="text-stone-700 flex items-center gap-1.5">
                     <Truck className="w-3.5 h-3.5 text-stone-400" />
                     <span>{selectedOrder.deliveryType}</span>
@@ -796,7 +918,7 @@ export default function OrdersManagementBoard({
                     : 'Danh Sách Bánh & Lô FEFO Xuất Kho'}
                 </span>
                 <div className="border border-stone-200 rounded-2xl divide-y divide-stone-100 overflow-hidden">
-                  {selectedOrder.items.map((item) => (
+                  {(selectedOrder.items ?? []).map((item) => (
                     <div
                       key={item.id}
                       className="p-3.5 flex items-center justify-between gap-3 bg-white"

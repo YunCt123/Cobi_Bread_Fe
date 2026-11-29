@@ -11,14 +11,12 @@ import {
   Plus, 
   Minus, 
   AlertTriangle, 
-  ArrowRight, 
-  Store
+  ArrowRight
 } from 'lucide-react';
 import { useCartStore } from '@/stores/cart.store';
-import { useBranchStore } from '@/stores/branch.store';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
-import { useTranslation, getLocalizedProductName, getLocalizedBranchName } from '@/i18n';
+import { useTranslation, getLocalizedProductName } from '@/i18n';
 
 export default function CartDrawer() {
   const router = useRouter();
@@ -34,7 +32,6 @@ export default function CartDrawer() {
     hasMixedStorage 
   } = useCartStore();
 
-  const { selectedBranch } = useBranchStore();
   const { t, locale } = useTranslation();
   const mounted = useMounted();
 
@@ -111,26 +108,6 @@ export default function CartDrawer() {
             </button>
           </div>
         </div>
-
-        {/* Selected Branch Indicator */}
-        {selectedBranch && (
-          <div className="px-5 py-2.5 bg-orange-50/80 border-b border-orange-100/80 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-1.5 text-stone-700">
-              <Store className="w-3.5 h-3.5 text-[#F37021] shrink-0" />
-              <span className="truncate max-w-[240px]">
-                {t.cart.deliveringFrom}{' '}
-                <strong>{getLocalizedBranchName(selectedBranch, locale)}</strong>
-              </span>
-            </div>
-            <Link 
-              href="/stores" 
-              onClick={closeCart}
-              className="text-[#F37021] font-bold hover:underline shrink-0 text-[11px]"
-            >
-              {t.common.changeBranch}
-            </Link>
-          </div>
-        )}
 
         {/* Mixed Storage Warning Alert Banner */}
         {isMixed && (

@@ -1,6 +1,5 @@
 'use client';
 
-import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,47 +11,34 @@ import {
   ShieldCheck,
   Building2,
   User as UserIcon,
-  Lock,
-  Unlock,
-  X,
   Store,
   Mail,
-  Loader2,
-  AlertTriangle,
-  Edit3,
+  Phone,
+  RefreshCw,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
+import {
+  PortalPageHeader,
+  PortalModal,
+  PortalDataTable,
+  EmptyState,
+  ConfirmDialog,
+  ActionButtons,
+  type DataTableColumn,
+} from '@/components/common';
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
 import { usersApi, branchesApi } from '@/services';
 import { Branch, CreateUserInput, Role, User } from '@/types';
 import { useTranslation, getLocalizedBranchName } from '@/i18n';
-
-const SEEDED_FALLBACK_USERS: User[] = [
-  {
-    id: 'seed-admin-1',
-    email: 'admin@cobibread.com',
-    fullName: 'Quản Trị Viên Cobi Bread',
-    role: 'ADMIN',
-    isActive: true,
-    createdAt: '2026-11-24T06:30:00.000Z',
-  },
-  {
-    id: 'seed-mgr-q7',
-    email: 'manager.q7@cobibread.com',
-    fullName: 'Quản Lý Cobi Bread Tower Q7',
-    role: 'BRANCH_MANAGER',
-    isActive: true,
-    createdAt: '2026-11-24T06:32:00.000Z',
-  },
-  {
-    id: 'seed-cust-1',
-    email: 'customer@cobibread.com',
-    fullName: 'Khách hàng Cobi Bread',
-    role: 'CUSTOMER',
-    isActive: true,
-    createdAt: '2026-11-24T07:00:00.000Z',
-  },
-];
+import { getApiErrorMessage } from '@/utils/error';
+import { formatNumber } from '@/utils/format';
 
 export function AdminUsersView() {
   const router = useRouter();
@@ -61,11 +47,14 @@ export function AdminUsersView() {
   const { locale } = useTranslation();
 
   const [roleTab, setRoleTab] = useState<'ALL' | Role>('ALL');
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [togglingUser, setTogglingUser] = useState<User | null>(null);
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
 
   const [formData, setFormData] = useState<CreateUserInput>({
     fullName: '',
@@ -98,30 +87,35 @@ export function AdminUsersView() {
     enabled: Boolean(isHydrated && currentUser?.role === 'ADMIN'),
   });
 
-  const { data: apiUsers = [], isLoading } = useQuery<User[]>({
+  const {
+    data: allUsers = [],
+    isLoading,
+    isFetching,
+    refetch,
+  } = useQuery<User[]>({
     queryKey: ['admin-users'],
     queryFn: () => usersApi.getAll(),
     enabled: Boolean(isHydrated && currentUser?.role === 'ADMIN'),
   });
 
-  const allUsers: User[] = useMemo(() => {
-    if (apiUsers.length > 0) return apiUsers;
-    const defaultQ7 = branches.find((b) => b.name.includes('Tower')) || branches[0];
-    return SEEDED_FALLBACK_USERS.map((u) =>
-      u.role === 'BRANCH_MANAGER' && defaultQ7
-        ? { ...u, branchId: defaultQ7.id, branch: defaultQ7 }
-        : u
-    );
-  }, [apiUsers, branches]);
-
   const filteredUsers = useMemo(() => {
     return allUsers.filter((u) => {
       if (roleTab !== 'ALL' && u.role !== roleTab) return false;
+      if (branchFilter !== 'ALL') {
+        const userBranchId = u.branchId || u.branch?.id || '';
+        if (branchFilter === 'UNASSIGNED') {
+          if (userBranchId) return false;
+        } else if (userBranchId !== branchFilter) {
+          return false;
+        }
+      }
       if (!debouncedSearch) return true;
-      const hay = `${u.fullName} ${u.email} ${u.role} ${u.branch?.name || ''}`.toLowerCase();
+      const hay = `${u.fullName} ${u.email} ${u.phone || ''} ${u.role} ${
+        u.branch?.name || ''
+      }`.toLowerCase();
       return hay.includes(debouncedSearch);
     });
-  }, [allUsers, roleTab, debouncedSearch]);
+  }, [allUsers, roleTab, branchFilter, debouncedSearch]);
 
   const counts = useMemo(
     () => ({
@@ -145,45 +139,98 @@ export function AdminUsersView() {
       setIsCreateModalOpen(false);
     },
     onError: (err: unknown) => {
-      const msg = getApiErrorMessage(err, "") || 'Failed to create account';
-      toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Failed to create user account' : 'Không thể tạo tài khoản người dùng'
+        )
+      );
     },
   });
 
-  const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateUserInput> }) =>
-      usersApi.update(id, payload),
+  const assignBranchMutation = useMutation({
+    mutationFn: async ({
+      id,
+      fullName,
+      role,
+      branchId,
+    }: {
+      id: string;
+      fullName: string;
+      role: Role;
+      branchId: string | null;
+    }) => {
+      try {
+        return await usersApi.assignBranch(id, { branchId, role, fullName });
+      } catch {
+        return await usersApi.update(id, { fullName, role, branchId });
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-      toast.success(locale === 'en' ? 'Account updated!' : 'Đã cập nhật thông tin tài khoản!');
+      toast.success(
+        locale === 'en'
+          ? 'Updated role & branch assignment!'
+          : 'Đã cập nhật phân quyền & gán chi nhánh thành công!'
+      );
       setEditingUser(null);
     },
     onError: (err: unknown) => {
-      const msg = getApiErrorMessage(err, "") || 'Failed to update user';
-      toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en'
+            ? 'Failed to update branch assignment'
+            : 'Không thể cập nhật phân quyền & chi nhánh'
+        )
+      );
     },
   });
 
   const toggleStatusMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      usersApi.toggleActive(id, isActive),
+      usersApi.updateStatus(id, isActive),
     onSuccess: (_res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
       toast.success(
         vars.isActive
           ? locale === 'en'
-            ? 'Account unlocked'
-            : 'Đã mở khóa tài khoản thành công'
+            ? 'Account unlocked successfully!'
+            : 'Đã mở khóa tài khoản thành công!'
           : locale === 'en'
-          ? 'Account locked'
-          : 'Đã khóa tài khoản người dùng'
+          ? 'Account locked!'
+          : 'Đã khóa tài khoản người dùng!'
       );
       setTogglingUser(null);
     },
     onError: (err: unknown) => {
-      const msg = getApiErrorMessage(err, "") || 'Could not update account status';
-      toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Could not update account status' : 'Không thể đổi trạng thái tài khoản'
+        )
+      );
       setTogglingUser(null);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => usersApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      toast.success(
+        locale === 'en' ? 'User account deleted!' : 'Đã xóa tài khoản người dùng thành công!'
+      );
+      setDeletingUser(null);
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Cannot delete user account' : 'Không thể xóa tài khoản người dùng này'
+        )
+      );
+      setDeletingUser(null);
     },
   });
 
@@ -214,553 +261,578 @@ export function AdminUsersView() {
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-    updateMutation.mutate({
+    assignBranchMutation.mutate({
       id: editingUser.id,
-      payload: {
-        fullName: editingUser.fullName,
-        role: editingUser.role,
-        branchId: editingUser.role === 'BRANCH_MANAGER' ? editingUser.branchId || null : null,
-      },
+      fullName: editingUser.fullName.trim(),
+      role: editingUser.role,
+      branchId:
+        editingUser.role === 'BRANCH_MANAGER'
+          ? editingUser.branchId || branches[0]?.id || null
+          : null,
     });
   };
+
+  const handleRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(
+        locale === 'en' ? 'Failed to reload user accounts' : 'Không thể tải lại danh sách tài khoản'
+      );
+    } else {
+      toast.success(
+        locale === 'en' ? 'Refreshed user list from server' : 'Đã làm mới danh sách tài khoản'
+      );
+    }
+  };
+
+  const columns: DataTableColumn<User>[] = [
+    {
+      key: 'user',
+      header: locale === 'en' ? 'User / Email' : 'Người Dùng & Email',
+      className: 'px-5 py-4',
+      render: (u) => (
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#231812] text-white font-bold text-xs flex items-center justify-center shrink-0">
+            {u.fullName ? u.fullName.charAt(0).toUpperCase() : 'U'}
+          </div>
+          <div className="min-w-0">
+            <p className="font-bold text-[#231812] truncate">{u.fullName}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500 font-mono">
+              <span className="inline-flex items-center gap-1 truncate">
+                <Mail className="w-3 h-3 text-stone-400" />
+                {u.email}
+              </span>
+              {u.phone && (
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="w-3 h-3 text-stone-400" />
+                  {u.phone}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'role',
+      header: locale === 'en' ? 'Role' : 'Vai Trò',
+      className: 'px-5 py-4 whitespace-nowrap',
+      render: (u) =>
+        u.role === 'ADMIN' ? (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-[11px] font-bold">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            ADMIN
+          </span>
+        ) : u.role === 'BRANCH_MANAGER' ? (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
+            <Building2 className="w-3.5 h-3.5" />
+            BRANCH_MANAGER
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 text-[11px] font-semibold">
+            <UserIcon className="w-3.5 h-3.5" />
+            CUSTOMER
+          </span>
+        ),
+    },
+    {
+      key: 'branch',
+      header: locale === 'en' ? 'Assigned Branch' : 'Chi Nhánh Phụ Trách',
+      className: 'px-5 py-4 whitespace-nowrap text-xs',
+      render: (u) => {
+        const assignedBranch =
+          u.branch || branches.find((b) => b.id === u.branchId) || null;
+        if (u.role === 'ADMIN') {
+          return (
+            <span className="font-semibold text-purple-700">
+              {locale === 'en' ? 'All 5 Branches (HQ)' : 'Toàn bộ 5 chi nhánh'}
+            </span>
+          );
+        }
+        if (assignedBranch) {
+          return (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#231812]">
+              <Store className="w-3.5 h-3.5 text-[#F37021]" />
+              {getLocalizedBranchName(assignedBranch, locale)}
+            </span>
+          );
+        }
+        return <span className="text-stone-400">---</span>;
+      },
+    },
+    {
+      key: 'status',
+      header: locale === 'en' ? 'Status' : 'Trạng Thái',
+      className: 'px-5 py-4 whitespace-nowrap',
+      render: (u) => {
+        const isActive = u.isActive !== false;
+        return (
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+              isActive
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-red-50 text-red-700 border border-red-200'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isActive ? 'bg-emerald-500' : 'bg-red-500'
+              }`}
+            />
+            {isActive
+              ? locale === 'en'
+                ? 'Active'
+                : 'Hoạt động'
+              : locale === 'en'
+              ? 'Locked'
+              : 'Đã khóa'}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: locale === 'en' ? 'Actions' : 'Thao Tác',
+      headerClassName: 'text-right px-5 py-3.5',
+      className: 'px-5 py-4 text-right whitespace-nowrap',
+      render: (u) => {
+        const isActive = u.isActive !== false;
+        const isSelf = u.id === currentUser?.id || u.email === currentUser?.email;
+        return (
+          <ActionButtons
+            onEdit={() =>
+              setEditingUser({
+                ...u,
+                branchId: u.branchId || u.branch?.id || branches[0]?.id || '',
+              })
+            }
+            editLabel={locale === 'en' ? 'Assign' : 'Phân quyền'}
+            onToggleStatus={!isSelf ? () => setTogglingUser(u) : undefined}
+            isActive={isActive}
+            toggleMode="lock"
+            activeToggleLabel={locale === 'en' ? 'Lock' : 'Khóa'}
+            inactiveToggleLabel={locale === 'en' ? 'Unlock' : 'Mở khóa'}
+            onDelete={!isSelf ? () => setDeletingUser(u) : undefined}
+            deleteTitle={locale === 'en' ? 'Delete user' : 'Xóa tài khoản'}
+          />
+        );
+      },
+    },
+  ];
 
   return (
     <PortalShell roleMode="ADMIN">
       <div className="space-y-6">
-        {/* Header Bar */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F37021]">
-              {locale === 'en' ? 'Identity & Access Management' : 'Quản Trị Người Dùng & Phân Quyền'}
-            </span>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] mt-0.5">
-              {locale === 'en'
-                ? 'Users, Branch Managers & Admins'
-                : 'Quản Lý Tài Khoản & Manager Chi Nhánh'}
-            </h1>
-            <p className="text-xs text-stone-500 mt-0.5">
-              {locale === 'en'
-                ? 'Provision Branch Manager accounts assigned to each of the 5 stores and control access status.'
-                : 'Tạo tài khoản Manager gán trực tiếp vào từng chi nhánh trong 5 cơ sở Cobi Bread và kiểm soát khóa/mở khóa.'}
-            </p>
+        <PortalPageHeader
+          badge={
+            locale === 'en' ? 'Identity & Access Management' : 'Quản Trị Người Dùng & Phân Quyền'
+          }
+          title={
+            locale === 'en'
+              ? 'Users, Branch Managers & Admins'
+              : 'Quản Lý Tài Khoản & Manager Chi Nhánh'
+          }
+          description={
+            locale === 'en'
+              ? 'Provision Branch Manager accounts assigned to each of the 5 stores and control access status from real backend data.'
+              : 'Tạo tài khoản Manager gán trực tiếp vào từng chi nhánh trong 5 cơ sở Cobi Bread, khóa/mở khóa và xóa tài khoản.'
+          }
+          icon={<Users className="w-6 h-6" />}
+          actionLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản mới'}
+          actionIcon={<UserPlus className="w-4 h-4" />}
+          onAction={openCreateManagerModal}
+          rightSlot={
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isFetching}
+              className="h-10 px-3.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-[#231812] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`}
+              />
+              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+            </button>
+          }
+        />
+
+        {/* Role Tabs + Branch Filter (Shadcn Select) + Search Input */}
+        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {[
+                {
+                  id: 'ALL' as const,
+                  label: locale === 'en' ? 'All Users' : 'Tất cả',
+                  count: counts.ALL,
+                },
+                {
+                  id: 'CUSTOMER' as const,
+                  label: locale === 'en' ? 'Customers' : 'Khách hàng',
+                  count: counts.CUSTOMER,
+                },
+                {
+                  id: 'BRANCH_MANAGER' as const,
+                  label: locale === 'en' ? 'Branch Managers' : 'Manager chi nhánh',
+                  count: counts.BRANCH_MANAGER,
+                },
+                {
+                  id: 'ADMIN' as const,
+                  label: locale === 'en' ? 'Admins' : 'Admin',
+                  count: counts.ADMIN,
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRoleTab(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    roleTab === tab.id
+                      ? 'bg-[#231812] text-white'
+                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                  }`}
+                >
+                  {tab.label} ({formatNumber(tab.count)})
+                </button>
+              ))}
+            </div>
+
+            <div className="w-56">
+              <Select value={branchFilter} onValueChange={setBranchFilter}>
+                <SelectTrigger aria-label="Filter users by branch" className="h-9 bg-[#F8F7F4]">
+                  <SelectValue
+                    placeholder={
+                      locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh gán'
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">
+                    {locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh'}
+                  </SelectItem>
+                  <SelectItem value="UNASSIGNED">
+                    {locale === 'en' ? 'Unassigned / Non-branch' : 'Chưa gán chi nhánh'}
+                  </SelectItem>
+                  {branches.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {getLocalizedBranchName(b, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={openCreateManagerModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 transition-all cursor-pointer self-start sm:self-auto"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>
-              {locale === 'en' ? 'Create Manager Account' : 'Tạo tài khoản Manager'}
-            </span>
-          </button>
-        </div>
-
-        {/* Role Tabs + Search Input */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {[
-              {
-                id: 'ALL' as const,
-                label: locale === 'en' ? 'All Users' : 'Tất cả',
-                count: counts.ALL,
-              },
-              {
-                id: 'CUSTOMER' as const,
-                label: locale === 'en' ? 'Customers' : 'Khách hàng',
-                count: counts.CUSTOMER,
-              },
-              {
-                id: 'BRANCH_MANAGER' as const,
-                label: locale === 'en' ? 'Branch Managers' : 'Manager chi nhánh',
-                count: counts.BRANCH_MANAGER,
-              },
-              {
-                id: 'ADMIN' as const,
-                label: locale === 'en' ? 'Admins' : 'Admin',
-                count: counts.ADMIN,
-              },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setRoleTab(tab.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  roleTab === tab.id
-                    ? 'bg-[#231812] text-white'
-                    : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                }`}
-              >
-                {tab.label} ({tab.count})
-              </button>
-            ))}
-          </div>
-
-          <div className="relative w-full md:w-72">
+          <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={
-                locale === 'en' ? 'Search name or email...' : 'Tìm theo họ tên hoặc email...'
+                locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
               }
-              className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              className="h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
             />
           </div>
         </div>
 
-        {/* Users Table */}
-        <div className="bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
-          {isLoading ? (
-            <div className="p-10 space-y-3">
-              {[1, 2, 3, 4].map((n) => (
-                <div key={n} className="h-14 rounded-xl bg-stone-100 animate-pulse" />
-              ))}
-            </div>
-          ) : filteredUsers.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <Users className="w-10 h-10 text-stone-300 mx-auto" />
-              <p className="text-sm font-bold text-[#231812]">
-                {locale === 'en' ? 'No matching users found' : 'Không tìm thấy tài khoản nào'}
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
-                  <tr>
-                    <th className="px-5 py-3.5">
-                      {locale === 'en' ? 'User / Email' : 'Người Dùng & Email'}
-                    </th>
-                    <th className="px-5 py-3.5">{locale === 'en' ? 'Role' : 'Vai Trò'}</th>
-                    <th className="px-5 py-3.5">
-                      {locale === 'en' ? 'Assigned Branch' : 'Chi Nhánh Phụ Trách'}
-                    </th>
-                    <th className="px-5 py-3.5">
-                      {locale === 'en' ? 'Status' : 'Trạng Thái'}
-                    </th>
-                    <th className="px-5 py-3.5 text-right">
-                      {locale === 'en' ? 'Actions' : 'Thao Tác'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredUsers.map((u) => {
-                    const isActive = u.isActive !== false;
-                    const assignedBranch =
-                      u.branch || branches.find((b) => b.id === u.branchId) || null;
-
-                    return (
-                      <tr key={u.id} className="hover:bg-stone-50/70 transition-colors">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-[#231812] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                              {u.fullName ? u.fullName.charAt(0).toUpperCase() : 'U'}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-bold text-[#231812] truncate">{u.fullName}</p>
-                              <p className="text-xs text-stone-500 font-mono flex items-center gap-1 truncate">
-                                <Mail className="w-3 h-3 text-stone-400" />
-                                {u.email}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4 whitespace-nowrap">
-                          {u.role === 'ADMIN' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-[11px] font-bold">
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              ADMIN
-                            </span>
-                          ) : u.role === 'BRANCH_MANAGER' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
-                              <Building2 className="w-3.5 h-3.5" />
-                              BRANCH_MANAGER
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 text-[11px] font-semibold">
-                              <UserIcon className="w-3.5 h-3.5" />
-                              CUSTOMER
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="px-5 py-4 whitespace-nowrap text-xs">
-                          {u.role === 'ADMIN' ? (
-                            <span className="font-semibold text-purple-700">
-                              {locale === 'en' ? 'All 5 Branches (HQ)' : 'Toàn bộ 5 chi nhánh'}
-                            </span>
-                          ) : assignedBranch ? (
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-[#231812]">
-                              <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                              {getLocalizedBranchName(assignedBranch, locale)}
-                            </span>
-                          ) : (
-                            <span className="text-stone-400">---</span>
-                          )}
-                        </td>
-
-                        <td className="px-5 py-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                              isActive
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-red-50 text-red-700 border border-red-200'
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isActive ? 'bg-emerald-500' : 'bg-red-500'
-                              }`}
-                            />
-                            {isActive
-                              ? locale === 'en'
-                                ? 'Active'
-                                : 'Hoạt động'
-                              : locale === 'en'
-                              ? 'Locked'
-                              : 'Đã khóa'}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingUser(u)}
-                              className="px-2.5 py-1.5 rounded-lg border border-stone-200 hover:border-[#F37021] text-xs font-bold text-stone-700 hover:text-[#F37021] inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>{locale === 'en' ? 'Assign' : 'Phân quyền'}</span>
-                            </button>
-
-                            {u.email !== currentUser?.email && (
-                              <button
-                                type="button"
-                                onClick={() => setTogglingUser(u)}
-                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                                  isActive
-                                    ? 'border-red-200 bg-red-50/60 text-red-700 hover:bg-red-100'
-                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                }`}
-                              >
-                                {isActive ? (
-                                  <>
-                                    <Lock className="w-3.5 h-3.5" />
-                                    <span>{locale === 'en' ? 'Lock' : 'Khóa'}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Unlock className="w-3.5 h-3.5" />
-                                    <span>{locale === 'en' ? 'Unlock' : 'Mở khóa'}</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        {/* Users DataTable */}
+        <PortalDataTable
+          columns={columns}
+          data={filteredUsers}
+          keyExtractor={(u) => u.id}
+          isLoading={isLoading}
+          loadingRows={5}
+          emptyState={
+            <EmptyState
+              icon={<Users className="w-6 h-6" />}
+              title={
+                locale === 'en' ? 'No matching users found' : 'Không tìm thấy tài khoản nào khớp'
+              }
+              description={
+                locale === 'en'
+                  ? 'Try switching the role tab, clearing the branch filter, or creating a new user account.'
+                  : 'Hãy thử đổi tab vai trò, bỏ lọc chi nhánh hoặc bấm Tạo tài khoản mới.'
+              }
+            />
+          }
+        />
       </div>
 
-      {/* Create Manager Account Modal */}
-      {isCreateModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
+      {/* Create User Account Modal */}
+      <PortalModal
+        open={isCreateModalOpen}
+        onOpenChange={setIsCreateModalOpen}
+        title={
+          locale === 'en' ? 'Create New User Account' : 'Tạo Tài Khoản Người Dùng / Manager'
+        }
+        icon={<UserPlus className="w-4 h-4" />}
+        maxWidth="md"
+        formId="create-user-form"
+        isPending={createMutation.isPending}
+        submitLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản'}
+      >
+        <form
+          id="create-user-form"
+          onSubmit={handleCreateSubmit}
+          className="space-y-4 text-xs sm:text-sm"
         >
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-black/10 space-y-5">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h3 className="text-lg font-bold text-[#231812] flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-[#F37021]" />
-                <span>
-                  {locale === 'en' ? 'Create Manager Account' : 'Tạo Tài Khoản Manager Chi Nhánh'}
-                </span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(false)}
-                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+          <div>
+            <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+              {locale === 'en' ? 'Full Name *' : 'Họ và tên *'}
+            </label>
+            <input
+              type="text"
+              required
+              value={formData.fullName}
+              onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+              placeholder="Nguyễn Văn Quản Lý"
+              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                Email *
+              </label>
+              <input
+                type="email"
+                required
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                placeholder="manager.aeon@cobibread.com"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
+              />
             </div>
 
-            <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs sm:text-sm">
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'Full Name *' : 'Họ và tên *'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="Nguyễn Văn Quản Lý"
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  Email *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="manager.aeon@cobibread.com"
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'Initial Password *' : 'Mật khẩu khởi tạo *'}
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Tối thiểu 6 ký tự"
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Role *' : 'Vai trò *'}
-                  </label>
-                  <select
-                    value={formData.role}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value as Role })}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                  >
-                    <option value="BRANCH_MANAGER">BRANCH_MANAGER</option>
-                    <option value="ADMIN">ADMIN</option>
-                    <option value="CUSTOMER">CUSTOMER</option>
-                  </select>
-                </div>
-
-                {formData.role === 'BRANCH_MANAGER' && (
-                  <div>
-                    <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                      {locale === 'en' ? 'Branch *' : 'Chi nhánh gán *'}
-                    </label>
-                    <select
-                      required
-                      value={formData.branchId || ''}
-                      onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white focus:outline-none focus:border-[#F37021]"
-                    >
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {getLocalizedBranchName(b, locale)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  {locale === 'en' ? 'Cancel' : 'Hủy'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="px-5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  {createMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{locale === 'en' ? 'Create Account' : 'Tạo tài khoản'}</span>
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Phone' : 'Số điện thoại'}
+              </label>
+              <input
+                type="tel"
+                value={formData.phone || ''}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                placeholder="0909 123 456"
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+              {locale === 'en' ? 'Initial Password *' : 'Mật khẩu khởi tạo *'}
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={formData.password}
+              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              placeholder={locale === 'en' ? 'Minimum 6 characters' : 'Tối thiểu 6 ký tự'}
+              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                {locale === 'en' ? 'Role *' : 'Vai trò *'}
+              </label>
+              <Select
+                value={formData.role || 'BRANCH_MANAGER'}
+                onValueChange={(val) => setFormData({ ...formData, role: val as Role })}
+              >
+                <SelectTrigger aria-label="Select user role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="BRANCH_MANAGER">BRANCH_MANAGER</SelectItem>
+                  <SelectItem value="ADMIN">ADMIN</SelectItem>
+                  <SelectItem value="CUSTOMER">CUSTOMER</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {formData.role === 'BRANCH_MANAGER' && (
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
+                  {locale === 'en' ? 'Assigned Branch *' : 'Chi nhánh gán *'}
+                </label>
+                <Select
+                  value={formData.branchId || branches[0]?.id || ''}
+                  onValueChange={(val) => setFormData({ ...formData, branchId: val })}
+                >
+                  <SelectTrigger aria-label="Select assigned branch">
+                    <SelectValue
+                      placeholder={
+                        locale === 'en' ? '-- Select branch --' : '-- Chọn chi nhánh --'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {getLocalizedBranchName(b, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        </form>
+      </PortalModal>
 
       {/* Edit User Role & Assigned Branch Modal */}
-      {editingUser && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-black/10 space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h3 className="text-base font-bold text-[#231812]">
-                {locale === 'en' ? 'Update Role & Branch Assignment' : 'Phân Quyền & Gán Chi Nhánh'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingUser(null)}
-                className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <PortalModal
+        open={Boolean(editingUser)}
+        onOpenChange={(next) => !next && setEditingUser(null)}
+        title={
+          locale === 'en'
+            ? 'Update Role & Branch Assignment'
+            : 'Phân Quyền & Gán Chi Nhánh Phụ Trách'
+        }
+        description={editingUser?.email}
+        icon={<ShieldCheck className="w-4 h-4" />}
+        maxWidth="md"
+        formId="edit-user-form"
+        isPending={assignBranchMutation.isPending}
+        submitLabel={locale === 'en' ? 'Save Assignment' : 'Lưu phân quyền'}
+      >
+        {editingUser && (
+          <form
+            id="edit-user-form"
+            onSubmit={handleEditSubmit}
+            className="space-y-4 text-xs sm:text-sm"
+          >
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+                {locale === 'en' ? 'Full Name *' : 'Họ và tên *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={editingUser.fullName}
+                onChange={(e) =>
+                  setEditingUser({ ...editingUser, fullName: e.target.value })
+                }
+                className="h-10 w-full px-3.5 rounded-xl border border-stone-300 focus:outline-none focus:border-[#F37021]"
+              />
             </div>
 
-            <form onSubmit={handleEditSubmit} className="space-y-4 text-xs sm:text-sm">
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'Full Name' : 'Họ và tên'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editingUser.fullName}
-                  onChange={(e) =>
-                    setEditingUser({ ...editingUser, fullName: e.target.value })
-                  }
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  {locale === 'en' ? 'System Role' : 'Vai trò hệ thống'}
-                </label>
-                <select
-                  value={editingUser.role}
-                  onChange={(e) =>
-                    setEditingUser({ ...editingUser, role: e.target.value as Role })
-                  }
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white"
-                >
-                  <option value="CUSTOMER">CUSTOMER</option>
-                  <option value="BRANCH_MANAGER">BRANCH_MANAGER</option>
-                  <option value="ADMIN">ADMIN</option>
-                </select>
-              </div>
-
-              {editingUser.role === 'BRANCH_MANAGER' && (
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                    {locale === 'en' ? 'Assigned Branch' : 'Chi nhánh phụ trách'}
-                  </label>
-                  <select
-                    value={editingUser.branchId || branches[0]?.id || ''}
-                    onChange={(e) =>
-                      setEditingUser({ ...editingUser, branchId: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {getLocalizedBranchName(b, locale)} ({b.city})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingUser(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  {locale === 'en' ? 'Cancel' : 'Hủy'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={updateMutation.isPending}
-                  className="px-5 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold cursor-pointer"
-                >
-                  {locale === 'en' ? 'Save Assignment' : 'Lưu phân quyền'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Lock / Unlock Account AlertDialog */}
-      {togglingUser && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          role="alertdialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-black/10 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-[#231812]">
-                  {togglingUser.isActive !== false
-                    ? locale === 'en'
-                      ? 'Lock User Account?'
-                      : 'Xác nhận khóa tài khoản?'
-                    : locale === 'en'
-                    ? 'Unlock User Account?'
-                    : 'Mở khóa tài khoản?'}
-                </h3>
-                <p className="text-xs text-stone-500 font-mono">{togglingUser.email}</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-stone-600 leading-relaxed">
-              {togglingUser.isActive !== false
-                ? locale === 'en'
-                  ? 'This user will not be able to sign in or perform operations while locked.'
-                  : 'Khi bị khóa, tài khoản này sẽ tạm thời không thể đăng nhập hoặc thao tác trên hệ thống.'
-                : locale === 'en'
-                ? 'Restore full login and role access for this user account.'
-                : 'Khôi phục quyền đăng nhập và thao tác bình thường cho tài khoản này.'}
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setTogglingUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
-              >
-                {locale === 'en' ? 'Cancel' : 'Hủy bỏ'}
-              </button>
-              <button
-                type="button"
-                disabled={toggleStatusMutation.isPending}
-                onClick={() =>
-                  toggleStatusMutation.mutate({
-                    id: togglingUser.id,
-                    isActive: togglingUser.isActive === false,
+            <div>
+              <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+                {locale === 'en' ? 'System Role *' : 'Vai trò hệ thống *'}
+              </label>
+              <Select
+                value={editingUser.role}
+                onValueChange={(val) =>
+                  setEditingUser({
+                    ...editingUser,
+                    role: val as Role,
+                    branchId:
+                      val === 'BRANCH_MANAGER'
+                        ? editingUser.branchId || branches[0]?.id || ''
+                        : null,
                   })
                 }
-                className={`px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
-                  togglingUser.isActive !== false
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
               >
-                {toggleStatusMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{locale === 'en' ? 'Confirm' : 'Xác nhận'}</span>
-              </button>
+                <SelectTrigger aria-label="Edit user system role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CUSTOMER">CUSTOMER</SelectItem>
+                  <SelectItem value="BRANCH_MANAGER">BRANCH_MANAGER</SelectItem>
+                  <SelectItem value="ADMIN">ADMIN</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </div>
-        </div>
-      )}
+
+            {editingUser.role === 'BRANCH_MANAGER' && (
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
+                  {locale === 'en' ? 'Assigned Branch *' : 'Chi nhánh phụ trách *'}
+                </label>
+                <Select
+                  value={editingUser.branchId || branches[0]?.id || ''}
+                  onValueChange={(val) =>
+                    setEditingUser({ ...editingUser, branchId: val })
+                  }
+                >
+                  <SelectTrigger aria-label="Edit assigned branch">
+                    <SelectValue
+                      placeholder={
+                        locale === 'en' ? '-- Select branch --' : '-- Chọn chi nhánh --'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {getLocalizedBranchName(b, locale)} ({b.city})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </form>
+        )}
+      </PortalModal>
+
+      {/* Lock / Unlock Account ConfirmDialog */}
+      <ConfirmDialog
+        open={Boolean(togglingUser)}
+        title={
+          togglingUser?.isActive !== false
+            ? locale === 'en'
+              ? 'Lock User Account?'
+              : 'Xác nhận khóa tài khoản?'
+            : locale === 'en'
+            ? 'Unlock User Account?'
+            : 'Mở khóa tài khoản?'
+        }
+        subtitle={togglingUser?.email}
+        description={
+          togglingUser?.isActive !== false
+            ? locale === 'en'
+              ? 'This user will not be able to sign in or perform operations while locked.'
+              : 'Khi bị khóa, tài khoản này sẽ tạm thời không thể đăng nhập hoặc thao tác trên hệ thống.'
+            : locale === 'en'
+            ? 'Restore full login and role access for this user account.'
+            : 'Khôi phục quyền đăng nhập và thao tác bình thường cho tài khoản này.'
+        }
+        variant={togglingUser?.isActive !== false ? 'warning' : 'primary'}
+        isPending={toggleStatusMutation.isPending}
+        onCancel={() => setTogglingUser(null)}
+        onConfirm={() =>
+          togglingUser &&
+          toggleStatusMutation.mutate({
+            id: togglingUser.id,
+            isActive: togglingUser.isActive === false,
+          })
+        }
+      />
+
+      {/* Delete User ConfirmDialog */}
+      <ConfirmDialog
+        open={Boolean(deletingUser)}
+        title={locale === 'en' ? 'Delete User Account?' : 'Xác nhận xóa tài khoản?'}
+        subtitle={deletingUser?.email}
+        description={
+          locale === 'en'
+            ? 'Are you sure you want to permanently remove this user account? Accounts with historical orders may be protected by the server.'
+            : 'Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản này? Nếu tài khoản đã có lịch sử đơn hàng, hệ thống có thể từ chối xóa để bảo toàn dữ liệu.'
+        }
+        confirmLabel={locale === 'en' ? 'Confirm Delete' : 'Xác nhận xóa'}
+        variant="danger"
+        isPending={deleteMutation.isPending}
+        onCancel={() => setDeletingUser(null)}
+        onConfirm={() => deletingUser && deleteMutation.mutate(deletingUser.id)}
+      />
     </PortalShell>
   );
 }

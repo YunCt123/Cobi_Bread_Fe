@@ -1,6 +1,5 @@
 'use client';
 
-import { useMounted } from '@/hooks/useMounted';
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -8,7 +7,6 @@ import {
   Play,
   ArrowRight,
   ChevronRight,
-  MapPin,
   ShieldCheck,
   Truck,
   PackageCheck,
@@ -20,7 +18,6 @@ import {
 } from 'lucide-react';
 import { categoriesApi, productsApi } from '@/services';
 import { Category, Product } from '@/types';
-import { useBranchStore } from '@/stores/branch.store';
 import ProductCard from '@/components/storefront/ProductCard';
 import VideoModal from '@/components/common/VideoModal';
 import {
@@ -32,16 +29,13 @@ import {
 import {
   useTranslation,
   getLocalizedCategoryName,
-  getLocalizedBranchName,
 } from '@/i18n';
 
 type FilterTab = 'ALL' | 'CROISSANT' | 'FROZEN' | 'SWEET' | 'SAVORY';
 
 export default function HomePage() {
   const { t, locale } = useTranslation();
-  const { selectedBranch } = useBranchStore();
 
-  const mounted = useMounted();
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
   const [isVideoOpen, setIsVideoOpen] = useState(false);
 
@@ -145,23 +139,6 @@ export default function HomePage() {
               <p className="text-sm sm:text-base text-stone-600 max-w-2xl leading-relaxed">
                 {aboutData.paragraphs[0]}
               </p>
-
-              {/* Selected Branch Reminder Bar */}
-              <div className="inline-flex flex-wrap items-center gap-2.5 bg-white/90 border border-stone-200/90 rounded-2xl px-4 py-2.5 shadow-xs text-xs">
-                <MapPin className="w-4 h-4 text-[#F37021] shrink-0" />
-                <span className="text-stone-500 font-medium">{t.home.servingBranch}</span>
-                <span className="font-bold text-[#231812]">
-                  {mounted && selectedBranch
-                    ? getLocalizedBranchName(selectedBranch, locale)
-                    : 'Cobi Bread Flagship'}
-                </span>
-                <Link
-                  href="/stores"
-                  className="text-[#F37021] font-bold hover:underline ml-1"
-                >
-                  {t.common.change} →
-                </Link>
-              </div>
 
               {/* Hero CTAs */}
               <div className="flex flex-wrap items-center gap-3.5 pt-1">
