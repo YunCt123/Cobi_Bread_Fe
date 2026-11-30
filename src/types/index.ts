@@ -6,3 +6,4 @@ export * from './inventory';
 export * from './order';
 export * from './user';
 export * from './analytics';
+export * from './b2b';

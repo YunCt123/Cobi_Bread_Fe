@@ -27,6 +27,7 @@ import {
   Clock,
   ShieldCheck,
   Building2,
+  Briefcase,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import { ordersApi, inventoryApi } from '@/services';
@@ -154,6 +155,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               icon: <Boxes className="w-4 h-4 shrink-0" />,
               badgeCount: expiringSoonBatchesCount,
               badgeTone: 'red',
+            },
+            {
+              label: locale === 'en' ? 'B2B Requests' : 'Yêu Cầu B2B',
+              href: '/admin/b2b-rfq',
+              icon: <Briefcase className="w-4 h-4 shrink-0" />,
             },
           ],
         },

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
+  Briefcase,
   ChevronRight,
   ClipboardList,
   Loader2,
@@ -70,6 +71,11 @@ export function AccountShell({ children }: AccountShellProps) {
       href: '/account/orders',
       label: t.accountCenter.navOrders,
       icon: <ClipboardList className="w-4 h-4" />,
+    },
+    {
+      href: '/b2b/requests',
+      label: t.accountCenter.navB2bRequests,
+      icon: <Briefcase className="w-4 h-4" />,
     },
   ];
 

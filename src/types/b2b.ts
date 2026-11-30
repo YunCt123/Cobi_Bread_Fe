@@ -1,0 +1,55 @@
+export type BusinessType = 'CAFE' | 'HOTEL' | 'RESTAURANT' | 'DISTRIBUTOR' | 'OTHER';
+
+export type B2bBusinessType = BusinessType;
+
+export type B2bRfqStatus =
+  | 'NEW'
+  | 'CONTACTED'
+  | 'QUOTED'
+  | 'WON'
+  | 'LOST'
+  | 'CANCELLED';
+
+export interface B2bRfq {
+  id: string;
+  rfqCode?: string | null;
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  businessType: BusinessType | string;
+  expectedVolume?: string | null;
+  productInterests: string[];
+  notes?: string | null;
+  adminNote?: string | null;
+  status: B2bRfqStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CreateB2bRfqInput {
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  businessType: BusinessType;
+  expectedVolume?: string;
+  productInterests: string[];
+  notes?: string;
+}
+
+export interface QueryB2bRfqParams {
+  status?: B2bRfqStatus | string;
+  businessType?: BusinessType | string;
+  search?: string;
+}
+
+export interface TrackB2bRfqParams {
+  code: string;
+  email: string;
+}
+
+export interface UpdateB2bRfqStatusInput {
+  status: B2bRfqStatus;
+  adminNote?: string;
+}

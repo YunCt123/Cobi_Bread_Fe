@@ -380,19 +380,10 @@ export function Header() {
                 <div className="flex items-center gap-2">
                   <Link
                     href="/account/profile"
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 hover:border-[#F37021] shadow-2xs transition-colors"
                     title={t.accountCenter.title}
                   >
-                    <div className="w-7 h-7 rounded-lg bg-[#F37021] text-white font-bold flex items-center justify-center text-xs">
+                    <div className="w-8 h-8 rounded-full bg-[#F37021] text-white font-bold flex items-center justify-center text-xs">
                       {user.fullName.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="hidden xl:block text-left">
-                      <p className="text-xs font-bold text-[#231812] leading-tight">
-                        {user.fullName}
-                      </p>
-                      <span className="text-[9px] font-semibold text-stone-500 uppercase">
-                        {user.role}
-                      </span>
                     </div>
                   </Link>
 
