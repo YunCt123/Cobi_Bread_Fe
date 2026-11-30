@@ -38,6 +38,14 @@ export const API_ENDPOINTS = {
   UPLOADS: {
     MEDIA: '/uploads/media',
   },
+  B2B_RFQ: {
+    BASE: '/b2b-rfq',
+    MY: '/b2b-rfq/my',
+    TRACK: '/b2b-rfq/track',
+    BY_ID: (id: string) => `/b2b-rfq/${id}`,
+    STATUS: (id: string) => `/b2b-rfq/${id}/status`,
+    CANCEL: (id: string) => `/b2b-rfq/${id}/cancel`,
+  },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',
     BRANCH_OVERVIEW: '/analytics/branch-overview',

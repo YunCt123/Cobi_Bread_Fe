@@ -14,10 +14,13 @@ import {
   ZoomIn,
   ShieldCheck,
   ArrowRight,
+  Send,
 } from 'lucide-react';
 import { productsApi } from '@/services';
 import { Product } from '@/types';
 import ProductCard from '@/components/storefront/ProductCard';
+import { B2bSubNav } from '@/components/storefront/B2bSubNav';
+import { B2bRfqForm } from '@/components/storefront/B2bRfqForm';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import ImageLightboxModal from '@/components/common/ImageLightboxModal';
 import { useTranslation } from '@/i18n';
@@ -35,6 +38,8 @@ export default function B2bPage() {
 
   return (
     <div className="bg-[#FAF7F2] min-h-screen">
+      <B2bSubNav />
+
       {/* B2B Hero Banner */}
       <section className="bg-[#231812] text-white py-14 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -76,6 +81,14 @@ export default function B2bPage() {
             >
               <span>{t.b2bPage.viewCatalogue}</span>
               <ExternalLink className="w-4 h-4 text-[#F37021]" />
+            </a>
+
+            <a
+              href="#rfq-form"
+              className="px-6 py-3.5 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm transition-all inline-flex items-center gap-2 shadow-lg shadow-[#F37021]/25"
+            >
+              <Send className="w-4 h-4" />
+              <span>{t.b2bRfq.heroRfqBtn}</span>
             </a>
           </div>
         </div>
@@ -174,7 +187,7 @@ export default function B2bPage() {
             </div>
 
             <Link
-              href="/products?isB2b=true"
+              href="/b2b/catalog"
               className="text-xs font-bold text-[#F37021] hover:underline"
             >
               {t.b2bPage.viewFilterLink} →
@@ -195,6 +208,8 @@ export default function B2bPage() {
           )}
         </div>
       </section>
+
+      <B2bRfqForm />
 
       <ImageLightboxModal
         items={[

@@ -69,7 +69,7 @@ export function PortalModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          'max-h-[88vh] flex flex-col p-0 overflow-hidden',
+          'max-h-[85vh] min-w-[35%] flex flex-col p-0 overflow-hidden',
           MAX_WIDTH_CLASSES[maxWidth]
         )}
       >

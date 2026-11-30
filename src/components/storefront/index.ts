@@ -4,3 +4,7 @@ export * from './QuickSearchModal';
 export * from './QuickSearch';
 export * from './TrafficTracker';
 export * from './HeroBanner';
+export * from './B2bSubNav';
+export * from './B2bRfqForm';
+export * from './B2bCatalogView';
+export * from './B2bRequestsView';

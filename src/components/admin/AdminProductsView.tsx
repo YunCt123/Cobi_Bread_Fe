@@ -745,7 +745,7 @@ export function AdminProductsView() {
             : 'Thêm Sản Phẩm Bánh Mới'
         }
         icon={<Package className="w-4 h-4" />}
-        maxWidth="3xl"
+        maxWidth="md"
         formId="product-form"
         isPending={createMutation.isPending || updateMutation.isPending}
         submitLabel={

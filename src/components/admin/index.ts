@@ -5,3 +5,4 @@ export * from './AdminBranchesView';
 export * from './AdminUsersView';
 export * from './AdminProductsView';
 export * from './AdminCategoriesView';
+export * from './AdminB2bRfqView';
