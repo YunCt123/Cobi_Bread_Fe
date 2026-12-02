@@ -3,11 +3,21 @@
 import React from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { Thermometer, Snowflake, Sun, Scale, Plus } from 'lucide-react';
+import {
+  Thermometer,
+  Snowflake,
+  Sun,
+  Scale,
+  Plus,
+  Ban,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { Product, StorageType } from '@/types';
 import { useCartStore } from '@/stores/cart.store';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { formatCurrencyVND } from '@/utils/format';
+import { canAddProductToCart } from '@/utils/stock';
 import {
   useTranslation,
   Locale,
@@ -21,6 +31,8 @@ import { en } from '@/i18n/en';
 interface ProductCardProps {
   product: Product;
   onAddToCart?: (product: Product) => void;
+  availableQty?: number | null;
+  branchName?: string | null;
 }
 
 export function formatVND(amount?: number | string | null, locale: Locale = 'vi'): string {
@@ -56,8 +68,13 @@ export function getStorageBadge(storageType: StorageType, locale: Locale = 'vi')
   }
 }
 
-export default function ProductCard({ product, onAddToCart }: ProductCardProps) {
-  const { addItem } = useCartStore();
+export default function ProductCard({
+  product,
+  onAddToCart,
+  availableQty,
+  branchName,
+}: ProductCardProps) {
+  const { items, addItem } = useCartStore();
   const { t, locale } = useTranslation();
 
   const storageInfo = getStorageBadge(product.storageType, locale);
@@ -71,9 +88,28 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   const productTitle = getLocalizedProductName(product, locale);
   const productDesc = getLocalizedProductDescription(product, locale);
 
+  const hasBranchStock = typeof availableQty === 'number';
+  const isOutOfStock = hasBranchStock && availableQty <= 0;
+  const isLowStock = hasBranchStock && availableQty > 0 && availableQty <= 5;
+  const qtyInCart = items.find((item) => item.productId === product.id)?.quantity ?? 0;
+
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+
+    const guard = canAddProductToCart(qtyInCart, 1, availableQty);
+    if (!guard.allowed) {
+      if (guard.reason === 'OUT_OF_STOCK') {
+        toast.warning(t.stockControl.outOfStockAtBranch);
+      } else {
+        const msg = branchName
+          ? `${t.stockControl.onlyRemainingPrefix} ${guard.maxAllowed} ${t.stockControl.atBranchConnector} ${branchName}`
+          : `${t.stockControl.maxStockWarningPrefix} ${guard.maxAllowed} ${t.stockControl.maxStockWarningSuffix}`;
+        toast.warning(msg);
+      }
+      return;
+    }
+
     if (onAddToCart) {
       onAddToCart(product);
     } else {
@@ -85,7 +121,13 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   };
 
   return (
-    <div className="group relative bg-white rounded-3xl border border-stone-200/80 hover:border-[#F37021]/60 hover:shadow-xl hover:shadow-stone-900/5 transition-all duration-300 flex flex-col justify-between overflow-hidden">
+    <div
+      className={`group relative bg-white rounded-3xl border transition-all duration-300 flex flex-col justify-between overflow-hidden ${
+        isOutOfStock
+          ? 'border-stone-200/80 opacity-85'
+          : 'border-stone-200/80 hover:border-[#F37021]/60 hover:shadow-xl hover:shadow-stone-900/5'
+      }`}
+    >
       {/* Product Image & Badges Container */}
       <Link
         href={`/products/${product.slug}`}
@@ -94,7 +136,9 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
         <img
           src={primaryImage}
           alt={productTitle}
-          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 ease-out"
+          className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out ${
+            isOutOfStock ? 'grayscale-[30%]' : 'group-hover:scale-105'
+          }`}
           loading="lazy"
         />
 
@@ -125,8 +169,8 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
 
       {/* Product Details */}
       <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-        <div>
-          <div className="flex items-center justify-between gap-2 text-xs text-stone-500 mb-1.5">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs text-stone-500">
             <span className="font-semibold text-[#D95D14] truncate text-[11px]">
               {categoryName}
             </span>
@@ -141,8 +185,35 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
             </h3>
           </Link>
 
+          {/* Branch Stock Badge when a branch is selected */}
+          {hasBranchStock && (
+            <div className="pt-0.5">
+              {isOutOfStock ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold">
+                  <Ban className="w-3 h-3 shrink-0" />
+                  <span>{t.stockControl.outOfStockAtBranch}</span>
+                </span>
+              ) : isLowStock ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold tabular-nums">
+                  <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600" />
+                  <span>
+                    {t.stockControl.lowStockPrefix} {availableQty}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold tabular-nums">
+                  <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-600" />
+                  <span>
+                    {t.stockControl.availablePrefix} {availableQty}{' '}
+                    {t.stockControl.availableSuffix}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
+
           {productDesc && (
-            <p className="mt-1.5 text-xs text-stone-500 line-clamp-2 leading-relaxed">
+            <p className="text-xs text-stone-500 line-clamp-2 leading-relaxed">
               {productDesc}
             </p>
           )}
@@ -161,11 +232,25 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
 
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={handleAdd}
-            className="px-3.5 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 ${
+              isOutOfStock
+                ? 'bg-stone-200 text-stone-500 cursor-not-allowed shadow-none'
+                : 'bg-[#231812] hover:bg-[#F37021] text-white cursor-pointer'
+            }`}
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.productCard.addCart}</span>
+            {isOutOfStock ? (
+              <>
+                <Ban className="w-3.5 h-3.5" />
+                <span>{t.stockControl.outOfStock}</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t.productCard.addCart}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

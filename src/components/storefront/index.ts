@@ -8,3 +8,5 @@ export * from './B2bSubNav';
 export * from './B2bRfqForm';
 export * from './B2bCatalogView';
 export * from './B2bRequestsView';
+export * from './LocationBranchModal';
+export * from './LocationPromptBanner';

@@ -21,6 +21,8 @@ import { Category, CreateCategoryInput, UpdateCategoryInput } from '@/types';
 import { useTranslation, getLocalizedCategoryName } from '@/i18n';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatNumber } from '@/utils/format';
+import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export function AdminCategoriesView() {
   const router = useRouter();
@@ -62,6 +64,14 @@ export function AdminCategoriesView() {
     queryFn: () => categoriesApi.getAll(locale),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
   });
+
+  useRealtimeEvent(
+    REALTIME_EVENTS.CATEGORY_UPDATED,
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+    },
+    { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
+  );
 
   const filteredCategories = useMemo(() => {
     if (!debouncedSearch) return categories;

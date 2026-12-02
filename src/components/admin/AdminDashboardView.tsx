@@ -5,8 +5,10 @@ import { useMounted } from '@/hooks/useMounted';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -49,11 +51,31 @@ const PIE_COLORS = ['#F37021', '#231812', '#D97706', '#059669', '#0284C7', '#7C3
 
 export function AdminDashboardView() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, isHydrated } = useAuthStore();
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const mounted = useMounted();
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.ORDER_CREATED,
+      REALTIME_EVENTS.ORDER_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.B2B_CREATED,
+      REALTIME_EVENTS.B2B_UPDATED,
+    ],
+    (_payload, eventName) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-overview-analytics'] });
+      if (eventName === REALTIME_EVENTS.ORDER_CREATED) {
+        toast.info(t.realtime.newOrderToast);
+      } else if (eventName === REALTIME_EVENTS.B2B_CREATED) {
+        toast.info(t.realtime.newB2bToast);
+      }
+    },
+    { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
+  );
 
   useEffect(() => {
     if (!isHydrated) return;

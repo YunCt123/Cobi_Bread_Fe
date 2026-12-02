@@ -1,7 +1,9 @@
 import { api } from '@/api/axios';
 import { API_ENDPOINTS } from '@/constants/apiEndpoints';
+import { parseBranchAvailabilityResponse } from '@/utils/stock';
 import type {
   BatchStatus,
+  BranchAvailabilitySnapshot,
   CreateInventoryBatchInput,
   InventoryBatch,
   ProductAvailability,
@@ -15,9 +17,15 @@ export const inventoryService = {
     includeExpired?: boolean;
     lang?: string;
   }): Promise<InventoryBatch[]> => {
-    const { data } = await api.get<InventoryBatch[]>(API_ENDPOINTS.INVENTORY.BATCHES, { params });
-    return data;
+    const { data } = await api.get<InventoryBatch[] | { data?: InventoryBatch[] }>(
+      API_ENDPOINTS.INVENTORY.BATCHES,
+      { params }
+    );
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
   },
+
   getAvailability: async (
     branchId: string,
     productId?: string,
@@ -35,25 +43,43 @@ export const inventoryService = {
     );
     return data;
   },
+
+  getBranchAvailabilitySnapshot: async (
+    branchId: string,
+    lang?: string
+  ): Promise<BranchAvailabilitySnapshot> => {
+    const { data } = await api.get<unknown>(API_ENDPOINTS.INVENTORY.AVAILABILITY, {
+      params: {
+        branchId,
+        ...(lang ? { lang } : {}),
+      },
+    });
+    return parseBranchAvailabilityResponse(data, branchId);
+  },
+
   getBranchAvailability: async (
     branchId: string,
     lang?: string
   ): Promise<ProductAvailability[]> => {
-    const { data } = await api.get<ProductAvailability[]>(
-      API_ENDPOINTS.INVENTORY.AVAILABILITY,
-      {
-        params: {
-          branchId,
-          ...(lang ? { lang } : {}),
-        },
-      }
-    );
-    return Array.isArray(data) ? data : [data];
+    const snapshot = await inventoryService.getBranchAvailabilitySnapshot(branchId, lang);
+    return snapshot.items;
   },
+
   createBatch: async (payload: CreateInventoryBatchInput): Promise<InventoryBatch> => {
     const { data } = await api.post<InventoryBatch>(API_ENDPOINTS.INVENTORY.BATCHES, payload);
     return data;
   },
+
+  receiveBatch: async (id: string): Promise<InventoryBatch> => {
+    const { data } = await api.patch<InventoryBatch | { data?: InventoryBatch }>(
+      API_ENDPOINTS.INVENTORY.RECEIVE_BATCH(id)
+    );
+    if (data && typeof data === 'object' && 'data' in data && data.data) {
+      return data.data;
+    }
+    return data as InventoryBatch;
+  },
+
   updateBatchStatus: async (id: string, status: BatchStatus): Promise<InventoryBatch> => {
     const { data } = await api.patch<InventoryBatch>(
       `${API_ENDPOINTS.INVENTORY.BATCHES}/${id}/status`,

@@ -31,6 +31,8 @@ import { B2bSubNav } from '@/components/storefront/B2bSubNav';
 import { ConfirmDialog, EmptyState } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { useMounted } from '@/hooks/useMounted';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { useTranslation } from '@/i18n';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatDateTime } from '@/utils/format';
@@ -332,6 +334,12 @@ function B2bRequestsViewInner() {
     queryKey: ['my-b2b-rfqs'],
     queryFn: () => b2bRfqApi.getMyRfqs(),
     enabled: Boolean(authReady && isAuthenticated),
+  });
+
+  useRealtimeEvent(REALTIME_EVENTS.B2B_UPDATED, () => {
+    queryClient.invalidateQueries({ queryKey: ['my-b2b-rfqs'] });
+    queryClient.invalidateQueries({ queryKey: ['track-b2b-rfq'] });
+    toast.info(t.realtime.b2bUpdatedToast);
   });
 
   const sortedMyRfqs = useMemo(() => {

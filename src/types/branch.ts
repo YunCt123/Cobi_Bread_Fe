@@ -7,6 +7,13 @@ export interface Branch {
   addressEn?: string | null;
   city: string;
   cityEn?: string | null;
+  region?: string | null;
+  regionEn?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceKm?: number | null;
   openHours: string;
   phone: string;
   mapUrl?: string | null;
@@ -20,6 +27,21 @@ export interface Branch {
   updatedAt?: string;
 }
 
+export interface BranchRegion {
+  region: string;
+  regionEn?: string | null;
+  branchCount?: number;
+  branches?: Branch[];
+}
+
+export interface QueryBranchesParams {
+  lang?: string;
+  region?: string;
+  lat?: number;
+  lng?: number;
+  includeInactive?: boolean;
+}
+
 export interface CreateBranchInput {
   code?: string;
   name: string;
@@ -28,6 +50,10 @@ export interface CreateBranchInput {
   addressEn?: string;
   city: string;
   cityEn?: string;
+  region?: string;
+  regionEn?: string;
+  latitude?: number;
+  longitude?: number;
   openHours: string;
   phone: string;
   mapUrl?: string;

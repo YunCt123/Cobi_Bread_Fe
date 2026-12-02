@@ -36,6 +36,8 @@ import {
   getLocalizedBranchAddress,
   getLocalizedBranchCity,
 } from '@/i18n';
+import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export function AdminBranchesView() {
   const router = useRouter();
@@ -96,6 +98,21 @@ export function AdminBranchesView() {
     queryFn: () => inventoryApi.getBatches(),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
   });
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.BRANCH_UPDATED,
+      REALTIME_EVENTS.ORDER_CREATED,
+      REALTIME_EVENTS.ORDER_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+    ],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['branches'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-orders-branch-kpi'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-batches-branch-kpi'] });
+    },
+    { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
+  );
 
   // Compute Mini KPI per branch
   const branchKpiMap = useMemo(() => {

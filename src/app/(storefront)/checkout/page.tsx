@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { toast } from 'sonner';
 import {
   ChevronRight,
   Store,
@@ -15,55 +16,134 @@ import {
   Snowflake,
   ShoppingBag,
   ArrowRight,
-  CreditCard,
   Wallet,
   Building2,
-  Smartphone,
   ClipboardList,
   AlertTriangle,
   AlertCircle,
   Loader2,
   LogIn,
+  Mail,
+  MapPin,
+  Copy,
+  Check,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { ordersApi, userService } from '@/services';
-import type { DeliveryType, Order, PaymentMethod } from '@/types';
+import { useBranchStore } from '@/stores/branch.store';
+import { inventoryApi, ordersApi, userService } from '@/services';
+import type { ActivePaymentMethod, DeliveryType, Order } from '@/types';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { getApiErrorMessage } from '@/utils/error';
 import { getDefaultAddress, normalizeAddresses } from '@/utils/address';
+import {
+  clampQuantityToStock,
+  resolveProductStockFromSnapshot,
+  validateCartStockForBranch,
+} from '@/utils/stock';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { getLocalizedRegionLabel } from '@/utils/location';
 import { useMounted } from '@/hooks/useMounted';
 import {
   useTranslation,
   getLocalizedProductName,
   getLocalizedBranchName,
+  getLocalizedBranchAddress,
 } from '@/i18n';
 
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
-  const { items, getTotalPrice, hasMixedStorage, clearCart } = useCartStore();
+  const {
+    items,
+    getTotalPrice,
+    hasMixedStorage,
+    updateQuantity,
+    removeItem,
+    clearCart,
+  } = useCartStore();
   const { user, isAuthenticated } = useAuthStore();
+  const { selectedBranch, openLocationModal } = useBranchStore();
   const { t, locale } = useTranslation();
 
   const mounted = useMounted();
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('EXPRESS_NOW');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
+  const [paymentMethod, setPaymentMethod] = useState<ActivePaymentMethod>('COD');
   const [serverError, setServerError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+  const [isVerifyingStock, setIsVerifyingStock] = useState(false);
+  const [copiedBankMemo, setCopiedBankMemo] = useState(false);
 
   const safeItems = useMemo(() => (mounted ? items : []), [mounted, items]);
+  const activeBranch = mounted ? selectedBranch : null;
   const subtotal = mounted ? getTotalPrice() : 0;
   const isMixed = mounted ? hasMixedStorage() : false;
   const shippingFee = deliveryType === 'PICKUP' ? 0 : 25000;
   const displayTotal = subtotal + shippingFee;
 
-  // React Hook Form + Zod schema (no mandatory branch selection)
+  // Live stock availability snapshot for selected branch (reads availabilityMap[productId] + items fallback)
+  const {
+    data: branchAvailabilitySnapshot,
+    isLoading: isLoadingBranchStock,
+  } = useQuery({
+    queryKey: ['branch-availability-snapshot', activeBranch?.id, locale],
+    queryFn: () => inventoryApi.getBranchAvailabilitySnapshot(activeBranch!.id, locale),
+    enabled: Boolean(mounted && activeBranch?.id && safeItems.length > 0),
+    staleTime: 15 * 1000,
+  });
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
+    () => {
+      if (activeBranch?.id) {
+        queryClient.invalidateQueries({
+          queryKey: ['branch-availability-snapshot', activeBranch.id],
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ['branches'] });
+    },
+    { enabled: Boolean(mounted) }
+  );
+
+  const snapshotHasCatalog = Boolean(
+    activeBranch &&
+      branchAvailabilitySnapshot &&
+      (Object.keys(branchAvailabilitySnapshot.availabilityMap).length > 0 ||
+        branchAvailabilitySnapshot.items.length > 0)
+  );
+
+  const activeBranchDisplayName = activeBranch
+    ? getLocalizedBranchName(activeBranch, locale)
+    : branchAvailabilitySnapshot?.branchName || '';
+
+  const stockCheck = useMemo(() => {
+    if (!snapshotHasCatalog || !branchAvailabilitySnapshot) {
+      return { isValid: true, issues: [] };
+    }
+    return validateCartStockForBranch(
+      safeItems.map((i) => ({
+        productId: i.productId,
+        name: getLocalizedProductName(i, locale),
+        quantity: i.quantity,
+      })),
+      branchAvailabilitySnapshot
+    );
+  }, [snapshotHasCatalog, branchAvailabilitySnapshot, safeItems, locale]);
+
+  // React Hook Form + Zod schema (includes customerEmail)
   const checkoutSchema = useMemo(
     () =>
       z
         .object({
           recipientName: z.string().trim().min(2, t.checkoutPage.validationName),
+          customerEmail: z.string().trim().email(t.checkoutFlow.validationEmail),
           phone: z
             .string()
             .trim()
@@ -94,13 +174,14 @@ export default function CheckoutPage() {
     resolver: zodResolver(checkoutSchema),
     defaultValues: {
       recipientName: '',
+      customerEmail: '',
       phone: '',
       address: '',
       note: '',
     },
   });
 
-  // Fetch customer profile & saved addresses to autofill default shipping address
+  // Fetch customer profile & saved addresses to autofill default shipping address & email
   const { data: myProfile } = useQuery({
     queryKey: ['my-profile'],
     queryFn: () => userService.getMyProfile(),
@@ -119,6 +200,10 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!mounted) return;
+    const email = myProfile?.email || user?.email || '';
+    if (email) {
+      setValue('customerEmail', email);
+    }
     if (defaultAddress) {
       setValue('recipientName', defaultAddress.recipientName);
       setValue('phone', defaultAddress.phone);
@@ -134,6 +219,8 @@ export default function CheckoutPage() {
   const createOrderMutation = useMutation({
     mutationFn: (values: CheckoutFormValues) => {
       return ordersApi.create({
+        branchId: activeBranch?.id,
+        customerEmail: values.customerEmail.trim(),
         items: safeItems.map((entry) => ({
           productId: entry.productId,
           quantity: entry.quantity,
@@ -145,7 +232,11 @@ export default function CheckoutPage() {
           phone: values.phone.trim(),
           address:
             deliveryType === 'PICKUP'
-              ? `${t.checkoutPage.pickupMethodName} (${t.common.brandName})`
+              ? `${t.checkoutPage.pickupMethodName} — ${
+                  activeBranch
+                    ? getLocalizedBranchName(activeBranch, locale)
+                    : t.common.brandName
+                }`
               : (values.address || '').trim(),
         },
         note: values.note?.trim() || undefined,
@@ -157,18 +248,107 @@ export default function CheckoutPage() {
       queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['checkout-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['branch-availability-snapshot'] });
+      queryClient.invalidateQueries({ queryKey: ['product-branch-availability'] });
     },
     onError: (err: unknown) => {
       setServerError(getApiErrorMessage(err, t.checkoutPage.orderErrorFallback));
     },
   });
 
-  const onSubmit = (values: CheckoutFormValues) => {
+  const handleSummaryQtyChange = (productId: string, nextQty: number) => {
+    if (nextQty <= 0) {
+      removeItem(productId);
+      return;
+    }
+
+    if (snapshotHasCatalog && branchAvailabilitySnapshot) {
+      const stockInfo = resolveProductStockFromSnapshot(
+        branchAvailabilitySnapshot,
+        productId
+      );
+      if (!stockInfo.exists) {
+        toast.error(t.stockControl.staleProductNotice);
+        return;
+      }
+      const clamped = clampQuantityToStock(nextQty, stockInfo.availableQty);
+      if (clamped.outOfStock) {
+        toast.warning(t.stockControl.outOfStockAtBranch);
+        return;
+      }
+      updateQuantity(productId, clamped.quantity);
+      if (clamped.clamped) {
+        toast.warning(
+          `${t.stockControl.onlyRemainingPrefix} ${stockInfo.availableQty} ${t.stockControl.atBranchConnector} ${activeBranchDisplayName}`
+        );
+      }
+      return;
+    }
+
+    updateQuantity(productId, nextQty);
+  };
+
+  const onSubmit = async (values: CheckoutFormValues) => {
     setServerError(null);
+
     if (!isAuthenticated) {
       setServerError(t.checkoutPage.loginRequiredDesc);
       return;
     }
+
+    if (!activeBranch) {
+      setServerError(t.stockControl.branchRequiredDesc);
+      toast.error(t.stockControl.branchRequiredTitle);
+      openLocationModal();
+      return;
+    }
+
+    // Mandatory latest stock verification against selectedBranch right before submitting
+    setIsVerifyingStock(true);
+    try {
+      const latestSnapshot = await inventoryApi.getBranchAvailabilitySnapshot(
+        activeBranch.id,
+        locale
+      );
+
+      queryClient.setQueryData(
+        ['branch-availability-snapshot', activeBranch.id, locale],
+        latestSnapshot
+      );
+
+      const branchLabel =
+        getLocalizedBranchName(activeBranch, locale) || latestSnapshot.branchName || '';
+
+      const freshValidation = validateCartStockForBranch(
+        safeItems.map((i) => ({
+          productId: i.productId,
+          name: getLocalizedProductName(i, locale),
+          quantity: i.quantity,
+        })),
+        latestSnapshot
+      );
+
+      if (!freshValidation.isValid) {
+        const firstIssue = freshValidation.issues[0];
+        const issueMessage =
+          firstIssue.reason === 'STALE_PRODUCT'
+            ? `${firstIssue.productName}: ${t.stockControl.staleProductNotice}`
+            : firstIssue.reason === 'OUT_OF_STOCK'
+            ? `${firstIssue.productName}: ${t.stockControl.outOfStockAtBranch}`
+            : `${firstIssue.productName}: ${t.stockControl.onlyRemainingPrefix} ${firstIssue.availableQty} ${t.stockControl.atBranchConnector} ${branchLabel}`;
+        setServerError(issueMessage);
+        toast.error(issueMessage);
+        return;
+      }
+    } catch {
+      setServerError(t.stockControl.verifyStockError);
+      toast.error(t.stockControl.verifyStockError);
+      return;
+    } finally {
+      setIsVerifyingStock(false);
+    }
+
     createOrderMutation.mutate(values);
   };
 
@@ -178,7 +358,19 @@ export default function CheckoutPage() {
     return t.checkoutPage.pickupMethodName;
   };
 
+  const handleCopyTransferMemo = async (memo: string) => {
+    try {
+      await navigator.clipboard.writeText(memo);
+      setCopiedBankMemo(true);
+      toast.success(t.checkoutFlow.bankCopiedToast);
+      setTimeout(() => setCopiedBankMemo(false), 2000);
+    } catch {
+      toast.error(t.checkoutPage.orderErrorFallback);
+    }
+  };
+
   if (createdOrder) {
+    const transferMemo = `COBI ${createdOrder.orderCode}`;
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6 py-16">
         <div className="bg-white rounded-3xl p-8 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
@@ -199,10 +391,17 @@ export default function CheckoutPage() {
               <strong className="text-[#231812]">
                 {createdOrder.branch
                   ? getLocalizedBranchName(createdOrder.branch, locale)
+                  : activeBranch
+                  ? getLocalizedBranchName(activeBranch, locale)
                   : t.checkoutPage.nearestBranch}
               </strong>{' '}
               {t.checkoutPage.successDescSuffix}
             </p>
+            {createdOrder.customerEmail && (
+              <p className="text-xs text-emerald-700 font-semibold">
+                {t.checkoutFlow.emailSentNoticePrefix} {createdOrder.customerEmail}
+              </p>
+            )}
           </div>
 
           <div className="bg-[#FAF7F2] rounded-2xl p-4 text-xs text-stone-700 space-y-2 text-left border border-stone-200/80">
@@ -229,6 +428,56 @@ export default function CheckoutPage() {
               </span>
             </div>
           </div>
+
+          {createdOrder.paymentMethod === 'BANK_TRANSFER' && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-left text-xs space-y-2">
+              <p className="font-bold text-[#231812] flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-[#F37021]" />
+                <span>{t.checkoutFlow.bankBoxTitle}</span>
+              </p>
+              <div className="space-y-1 text-stone-700">
+                <p>
+                  <span className="text-stone-500">{t.checkoutFlow.bankNameLabel}</span>{' '}
+                  <strong>{t.checkoutFlow.bankNameValue}</strong>
+                </p>
+                <p>
+                  <span className="text-stone-500">{t.checkoutFlow.bankAccountLabel}</span>{' '}
+                  <strong className="font-mono text-[#231812]">
+                    {t.checkoutFlow.bankAccountValue}
+                  </strong>
+                </p>
+                <p>
+                  <span className="text-stone-500">{t.checkoutFlow.bankHolderLabel}</span>{' '}
+                  <strong>{t.checkoutFlow.bankHolderValue}</strong>
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-stone-400 block">
+                    {t.checkoutFlow.bankMemoLabel}
+                  </span>
+                  <span className="font-mono font-black text-sm text-[#F37021]">
+                    {transferMemo}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyTransferMemo(transferMemo)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  {copiedBankMemo ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{t.checkoutFlow.bankCopyMemoBtn}</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-900 leading-relaxed">
+                {t.checkoutFlow.bankStatusNote}
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <Link
@@ -300,37 +549,33 @@ export default function CheckoutPage() {
     },
   ];
 
+  // Standardized 2 Payment Methods ONLY: COD & BANK_TRANSFER
   const paymentOptions: {
-    id: PaymentMethod;
+    id: ActivePaymentMethod;
     title: string;
     desc: string;
     icon: React.ReactNode;
   }[] = [
     {
       id: 'COD',
-      title: t.checkoutPage.codTitle,
-      desc: t.checkoutPage.codDesc,
+      title: t.checkoutFlow.codTitle,
+      desc: t.checkoutFlow.codDesc,
       icon: <Wallet className="w-4 h-4" />,
     },
     {
       id: 'BANK_TRANSFER',
-      title: t.checkoutPage.bankTitle,
-      desc: t.checkoutPage.bankDesc,
+      title: t.checkoutFlow.bankTitle,
+      desc: t.checkoutFlow.bankDesc,
       icon: <Building2 className="w-4 h-4" />,
     },
-    {
-      id: 'MOMO',
-      title: t.checkoutPage.momoTitle,
-      desc: t.checkoutPage.momoDesc,
-      icon: <Smartphone className="w-4 h-4" />,
-    },
-    {
-      id: 'VNPAY',
-      title: t.checkoutPage.vnpayTitle,
-      desc: t.checkoutPage.vnpayDesc,
-      icon: <CreditCard className="w-4 h-4" />,
-    },
   ];
+
+  const isSubmitDisabled =
+    createOrderMutation.isPending ||
+    isVerifyingStock ||
+    !isAuthenticated ||
+    !activeBranch ||
+    !stockCheck.isValid;
 
   return (
     <div className="bg-[#FAF7F2] min-h-screen py-8 sm:py-12">
@@ -373,8 +618,107 @@ export default function CheckoutPage() {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* LEFT: Customer & Delivery Form */}
+          {/* LEFT: Branch, Customer, Delivery & 2-Method Payment Form */}
           <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-7 space-y-6">
+            {/* Selected Branch Verification Banner */}
+            <div
+              className={`rounded-3xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                activeBranch
+                  ? 'bg-white border-stone-200/80 shadow-xs'
+                  : 'bg-amber-50 border-amber-300'
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                    activeBranch
+                      ? 'bg-orange-50 text-[#F37021]'
+                      : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  <MapPin className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 block">
+                    {t.checkoutFlow.fulfillingBranchLabel}
+                  </span>
+                  {activeBranch ? (
+                    <>
+                      <p className="font-bold text-sm text-[#231812] flex items-center gap-2 flex-wrap">
+                        <span>{getLocalizedBranchName(activeBranch, locale)}</span>
+                        {getLocalizedRegionLabel(activeBranch, locale) && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">
+                            {getLocalizedRegionLabel(activeBranch, locale)}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-stone-500 truncate">
+                        {getLocalizedBranchAddress(activeBranch, locale)}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-bold text-sm text-amber-950">
+                        {t.stockControl.branchRequiredTitle}
+                      </p>
+                      <p className="text-xs text-amber-900">
+                        {t.stockControl.branchRequiredDesc}
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={openLocationModal}
+                className="px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+              >
+                {activeBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
+              </button>
+            </div>
+
+            {!stockCheck.isValid && (
+              <div className="bg-red-50 border border-red-200 text-red-800 rounded-2xl p-4 flex items-start gap-3 text-xs">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div className="space-y-1.5 flex-1">
+                  <p className="font-bold">{t.stockControl.stockAdjustedNotice}</p>
+                  <ul className="space-y-1 text-[11px]">
+                    {stockCheck.issues.map((issue) => (
+                      <li
+                        key={issue.productId}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span>
+                          <strong>{issue.productName}</strong>:{' '}
+                          {issue.reason === 'STALE_PRODUCT'
+                            ? t.stockControl.staleProductNotice
+                            : issue.reason === 'OUT_OF_STOCK'
+                            ? t.stockControl.outOfStockAtBranch
+                            : `${t.stockControl.onlyRemainingPrefix} ${issue.availableQty} ${t.stockControl.atBranchConnector} ${activeBranchDisplayName}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            issue.reason === 'EXCEEDS_STOCK'
+                              ? updateQuantity(issue.productId, issue.availableQty)
+                              : removeItem(issue.productId)
+                          }
+                          className="font-bold underline text-red-700 hover:text-red-900 shrink-0 cursor-pointer"
+                        >
+                          {issue.reason === 'STALE_PRODUCT'
+                            ? t.stockControl.removeStaleBtn
+                            : issue.reason === 'OUT_OF_STOCK'
+                            ? t.stockControl.removeOutOfStockBtn
+                            : t.stockControl.fixQuantityBtn}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
             {isMixed && (
               <div className="bg-cyan-50/90 border border-cyan-200 rounded-2xl p-4 flex items-start gap-3">
                 <Snowflake className="w-5 h-5 text-cyan-700 shrink-0 mt-0.5" />
@@ -467,7 +811,7 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {/* Customer Inputs (React Hook Form) */}
+              {/* Customer Inputs (React Hook Form + customerEmail) */}
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
@@ -511,6 +855,30 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
+                {/* Order Confirmation Email (customerEmail) */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-[#F37021]" />
+                    <span>{t.checkoutFlow.customerEmailLabel}</span>
+                  </label>
+                  <input
+                    type="email"
+                    {...register('customerEmail')}
+                    placeholder={t.checkoutFlow.customerEmailPlaceholder}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border bg-[#FAF7F2] text-sm focus:outline-none ${
+                      errors.customerEmail
+                        ? 'border-red-400 focus:border-red-500'
+                        : 'border-stone-200 focus:border-[#F37021]'
+                    }`}
+                  />
+                  <p className="text-[11px] text-stone-500">{t.checkoutFlow.customerEmailHint}</p>
+                  {errors.customerEmail && (
+                    <p className="text-[11px] text-red-600 font-medium">
+                      {errors.customerEmail.message}
+                    </p>
+                  )}
+                </div>
+
                 {deliveryType !== 'PICKUP' && (
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-stone-700">
@@ -547,7 +915,7 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Payment Methods (COD / BANK_TRANSFER / MOMO / VNPAY) */}
+              {/* Payment Methods — Strictly 2 Methods: COD & BANK_TRANSFER */}
               <div className="pt-2 border-t border-stone-100 space-y-3">
                 <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
                   {t.checkoutPage.paymentMethodLabel}
@@ -560,9 +928,9 @@ export default function CheckoutPage() {
                         key={pm.id}
                         type="button"
                         onClick={() => setPaymentMethod(pm.id)}
-                        className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
+                        className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
                           isSelected
-                            ? 'border-[#F37021] bg-orange-50/40'
+                            ? 'border-[#F37021] bg-orange-50/40 shadow-2xs'
                             : 'border-stone-200 hover:border-stone-300'
                         }`}
                       >
@@ -583,42 +951,100 @@ export default function CheckoutPage() {
                     );
                   })}
                 </div>
+
+                {/* Bank Transfer Preparation Box */}
+                {paymentMethod === 'BANK_TRANSFER' && (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs">
+                    <p className="font-bold text-[#231812] flex items-center gap-1.5">
+                      <Building2 className="w-4 h-4 text-[#F37021]" />
+                      <span>{t.checkoutFlow.bankBoxTitle}</span>
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-stone-700">
+                      <p>
+                        <span className="text-stone-500">{t.checkoutFlow.bankNameLabel}</span>{' '}
+                        <strong>{t.checkoutFlow.bankNameValue}</strong>
+                      </p>
+                      <p>
+                        <span className="text-stone-500">{t.checkoutFlow.bankAccountLabel}</span>{' '}
+                        <strong className="font-mono text-[#231812]">
+                          {t.checkoutFlow.bankAccountValue}
+                        </strong>
+                      </p>
+                      <p className="sm:col-span-2">
+                        <span className="text-stone-500">{t.checkoutFlow.bankHolderLabel}</span>{' '}
+                        <strong>{t.checkoutFlow.bankHolderValue}</strong>
+                      </p>
+                      <p className="sm:col-span-2">
+                        <span className="text-stone-500">{t.checkoutFlow.bankMemoLabel}</span>{' '}
+                        <strong className="font-mono text-[#F37021]">
+                          {t.checkoutFlow.bankMemoPlaceholder}
+                        </strong>
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-amber-900 pt-1 border-t border-amber-200/80 leading-relaxed">
+                      {t.checkoutFlow.bankStatusNote}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
             <button
               type="submit"
-              disabled={createOrderMutation.isPending || !isAuthenticated}
-              className="w-full py-4 px-6 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-base shadow-lg shadow-[#F37021]/25 transition-all cursor-pointer lg:hidden flex items-center justify-center gap-2"
+              disabled={isSubmitDisabled}
+              className="w-full py-4 px-6 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-base shadow-lg shadow-[#F37021]/25 transition-all cursor-pointer disabled:cursor-not-allowed lg:hidden flex items-center justify-center gap-2"
             >
-              {createOrderMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {(createOrderMutation.isPending || isVerifyingStock) && (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              )}
               <span>
-                {createOrderMutation.isPending
+                {createOrderMutation.isPending || isVerifyingStock
                   ? t.checkoutPage.submittingBtn
                   : `${t.checkoutPage.confirmBtn} (${formatVND(displayTotal, locale)})`}
               </span>
             </button>
           </form>
 
-          {/* RIGHT: Order Summary Sticky */}
+          {/* RIGHT: Order Summary Sticky with Branch Stock Verification */}
           <div className="lg:col-span-5">
             <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-7 shadow-xs space-y-5 sticky top-24">
               <div className="flex items-center justify-between border-b border-stone-100 pb-3.5">
                 <h2 className="font-display text-lg font-bold text-[#231812]">
                   {t.checkoutPage.summaryHeading} ({safeItems.length} {t.cart.itemsUnit})
                 </h2>
+                {isLoadingBranchStock && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                    <Loader2 className="w-3 h-3 animate-spin text-[#F37021]" />
+                    <span>{t.checkoutFlow.checkingBranchStock}</span>
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-3.5 max-h-80 overflow-y-auto pr-1">
+              <div className="space-y-3.5 max-h-96 overflow-y-auto pr-1">
                 {safeItems.map((item) => {
                   const badge = getStorageBadge(item.storageType, locale);
                   const img = item.image || BRAND_ASSETS.heroImage;
                   const itemName = getLocalizedProductName(item, locale);
+                  const stockInfo =
+                    snapshotHasCatalog && branchAvailabilitySnapshot
+                      ? resolveProductStockFromSnapshot(
+                          branchAvailabilitySnapshot,
+                          item.productId
+                        )
+                      : null;
+                  const isStale = Boolean(stockInfo && !stockInfo.exists);
+                  const knownMax =
+                    stockInfo && stockInfo.exists ? stockInfo.availableQty : null;
+                  const isOut = Boolean(
+                    stockInfo && stockInfo.exists && stockInfo.availableQty <= 0
+                  );
+                  const exceeds =
+                    knownMax !== null && knownMax > 0 && item.quantity > knownMax;
 
                   return (
                     <div
                       key={item.productId}
-                      className="space-y-1.5 pb-3 border-b border-stone-100 last:border-0 last:pb-0"
+                      className="space-y-2 pb-3 border-b border-stone-100 last:border-0 last:pb-0"
                     >
                       <div className="flex items-center gap-3">
                         <img
@@ -628,19 +1054,93 @@ export default function CheckoutPage() {
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-bold text-[#231812] truncate">{itemName}</p>
-                          <div className="flex items-center gap-2 mt-0.5">
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <span
                               className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${badge.className}`}
                             >
                               {badge.shortLabel}
                             </span>
-                            <span className="text-[11px] text-stone-500">x{item.quantity}</span>
+                            {knownMax !== null && (
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  isOut
+                                    ? 'bg-red-50 text-red-700'
+                                    : knownMax <= 5
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {isOut
+                                  ? t.stockControl.outOfStock
+                                  : `${t.stockControl.availablePrefix} ${knownMax}`}
+                              </span>
+                            )}
                           </div>
                         </div>
-                        <span className="text-xs font-bold text-[#231812] shrink-0">
-                          {formatVND(item.price * item.quantity, locale)}
-                        </span>
+
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <span className="text-xs font-bold text-[#231812]">
+                            {formatVND(item.price * item.quantity, locale)}
+                          </span>
+                          <div className="flex items-center border border-stone-200 rounded-lg bg-[#FAF7F2] overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSummaryQtyChange(item.productId, item.quantity - 1)
+                              }
+                              aria-label="Decrease quantity"
+                              className="p-1 hover:bg-stone-200 text-stone-700 cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-7 text-center font-bold text-[11px] text-[#231812]">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={
+                                isStale ||
+                                isOut ||
+                                (knownMax !== null && item.quantity >= knownMax)
+                              }
+                              onClick={() =>
+                                handleSummaryQtyChange(item.productId, item.quantity + 1)
+                              }
+                              aria-label="Increase quantity"
+                              className="p-1 hover:bg-stone-200 disabled:opacity-40 text-stone-700 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
+
+                      {(isStale || isOut || exceeds) && (
+                        <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-1.5 text-[11px] text-red-700 flex items-center justify-between gap-2">
+                          <span className="font-semibold">
+                            {isStale
+                              ? t.stockControl.staleProductNotice
+                              : isOut
+                              ? t.stockControl.outOfStockAtBranch
+                              : `${t.stockControl.onlyRemainingPrefix} ${knownMax} ${t.stockControl.atBranchConnector} ${activeBranchDisplayName}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isStale || isOut
+                                ? removeItem(item.productId)
+                                : updateQuantity(item.productId, knownMax!)
+                            }
+                            className="font-bold underline shrink-0 cursor-pointer"
+                          >
+                            {isStale
+                              ? t.stockControl.removeStaleBtn
+                              : isOut
+                              ? t.stockControl.removeOutOfStockBtn
+                              : t.stockControl.fixQuantityBtn}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -667,14 +1167,14 @@ export default function CheckoutPage() {
 
               <button
                 type="button"
-                disabled={createOrderMutation.isPending || !isAuthenticated}
+                disabled={isSubmitDisabled}
                 onClick={(e) => {
                   const form = e.currentTarget.closest('.grid')?.querySelector('form');
                   form?.requestSubmit();
                 }}
-                className="hidden lg:flex w-full py-3.5 px-6 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all items-center justify-center gap-2 cursor-pointer"
+                className="hidden lg:flex w-full py-3.5 px-6 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 disabled:shadow-none transition-all items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
-                {createOrderMutation.isPending ? (
+                {createOrderMutation.isPending || isVerifyingStock ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>{t.checkoutPage.submittingBtn}</span>

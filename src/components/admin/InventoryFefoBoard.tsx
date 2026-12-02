@@ -17,6 +17,9 @@ import {
   Calendar,
   Search,
   PackageMinus,
+  Truck,
+  PackageCheck,
+  Loader2,
 } from 'lucide-react';
 import {
   PortalPageHeader,
@@ -33,13 +36,16 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { branchesApi, inventoryApi, productsApi } from '@/services';
-import { Branch, CreateInventoryBatchInput, InventoryBatch, Product } from '@/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { BatchStatus, Branch, CreateInventoryBatchInput, InventoryBatch, Product } from '@/types';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
 import {
   useTranslation,
   getLocalizedProductName,
   getLocalizedBranchName,
 } from '@/i18n';
+import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 interface InventoryFefoBoardProps {
   mode: 'ADMIN' | 'MANAGER';
@@ -48,7 +54,7 @@ interface InventoryFefoBoardProps {
 }
 
 type RiskLevel = 'URGENT' | 'WARNING' | 'HEALTHY';
-type QuickTab = 'ALL' | 'NEAR_EXPIRY' | 'LOW_STOCK' | 'HEALTHY';
+type QuickTab = 'ALL' | 'IN_TRANSIT' | 'NEAR_EXPIRY' | 'LOW_STOCK' | 'HEALTHY';
 
 function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
   level: RiskLevel;
@@ -121,7 +127,11 @@ export default function InventoryFefoBoard({
   defaultBranchId,
 }: InventoryFefoBoardProps) {
   const queryClient = useQueryClient();
-  const { locale } = useTranslation();
+  const { user } = useAuthStore();
+  const { t, locale } = useTranslation();
+
+  const isManagerRole = mode === 'MANAGER' || user?.role === 'BRANCH_MANAGER';
+  const managerBranchId = defaultBranchId || user?.branchId || '';
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [quickTab, setQuickTab] = useState<QuickTab>('ALL');
@@ -130,9 +140,10 @@ export default function InventoryFefoBoard({
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [receivingBatchId, setReceivingBatchId] = useState<string | null>(null);
 
   const [formState, setFormState] = useState({
-    branchId: defaultBranchId || '',
+    branchId: managerBranchId,
     productId: '',
     batchCode: '',
     quantity: 20,
@@ -148,12 +159,19 @@ export default function InventoryFefoBoard({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Fetch branches for Admin filter & modal branch selector
+  // Fetch branches for Admin filter, branch badge & modal branch selector
   const { data: branches = [] } = useQuery<Branch[]>({
     queryKey: ['branches', locale],
     queryFn: () => branchesApi.getBranches(locale),
-    enabled: mode === 'ADMIN',
   });
+
+  const matchedManagerBranch = managerBranchId
+    ? branches.find((b) => b.id === managerBranchId)
+    : undefined;
+  const resolvedBranchName =
+    branchName ||
+    (user?.branch ? getLocalizedBranchName(user.branch, locale) : null) ||
+    (matchedManagerBranch ? getLocalizedBranchName(matchedManagerBranch, locale) : null);
 
   // Fetch catalog products for Batch creation dropdown
   const { data: productsRes } = useQuery({
@@ -161,6 +179,10 @@ export default function InventoryFefoBoard({
     queryFn: () => productsApi.getAll({ limit: 100, lang: locale }),
   });
   const products: Product[] = productsRes?.data || [];
+
+  const effectiveQueryBranchId = isManagerRole
+    ? managerBranchId || undefined
+    : selectedBranchId || undefined;
 
   // Fetch FEFO batches
   const {
@@ -170,26 +192,48 @@ export default function InventoryFefoBoard({
     isFetching,
     refetch,
   } = useQuery<InventoryBatch[]>({
-    queryKey: ['inventory-batches', mode, selectedBranchId],
+    queryKey: ['inventory-batches', isManagerRole ? 'MANAGER' : 'ADMIN', effectiveQueryBranchId || 'ALL'],
     queryFn: () =>
       inventoryApi.getBatches({
-        branchId: mode === 'ADMIN' && selectedBranchId ? selectedBranchId : undefined,
+        branchId: effectiveQueryBranchId,
       }),
   });
 
-  // Sort FEFO: soonest expiresAt first
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-products-select'] });
+      queryClient.invalidateQueries({ queryKey: ['branches'] });
+    },
+    { enabled: Boolean(user) }
+  );
+
+  // Sort FEFO: IN_TRANSIT first for quick receipt visibility, then soonest expiresAt first
   const sortedBatches = useMemo(() => {
-    return [...batches].sort(
-      (a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
-    );
+    return [...batches].sort((a, b) => {
+      const aInTransit = a.status === 'IN_TRANSIT' ? 0 : 1;
+      const bInTransit = b.status === 'IN_TRANSIT' ? 0 : 1;
+      if (aInTransit !== bInTransit) return aInTransit - bInTransit;
+      return new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime();
+    });
   }, [batches]);
 
   const summaryCounts = useMemo(() => {
+    let inTransit = 0;
     let nearExpiry = 0;
     let urgent = 0;
     let lowStock = 0;
     let healthy = 0;
     sortedBatches.forEach((b) => {
+      if (b.status === 'IN_TRANSIT') {
+        inTransit += 1;
+        return;
+      }
       const r = getBatchFefoRisk(b.expiresAt, locale);
       if (r.level === 'URGENT') urgent += 1;
       if (r.level === 'URGENT' || r.level === 'WARNING') nearExpiry += 1;
@@ -198,6 +242,7 @@ export default function InventoryFefoBoard({
     });
     return {
       total: sortedBatches.length,
+      inTransit,
       nearExpiry,
       urgent,
       lowStock,
@@ -207,10 +252,12 @@ export default function InventoryFefoBoard({
 
   const filteredBatches = useMemo(() => {
     return sortedBatches.filter((b) => {
+      const status: BatchStatus = b.status ?? 'AVAILABLE';
       const r = getBatchFefoRisk(b.expiresAt, locale);
-      if (quickTab === 'NEAR_EXPIRY' && r.level === 'HEALTHY') return false;
-      if (quickTab === 'LOW_STOCK' && b.quantity > 15) return false;
-      if (quickTab === 'HEALTHY' && r.level !== 'HEALTHY') return false;
+      if (quickTab === 'IN_TRANSIT' && status !== 'IN_TRANSIT') return false;
+      if (quickTab === 'NEAR_EXPIRY' && (status === 'IN_TRANSIT' || r.level === 'HEALTHY')) return false;
+      if (quickTab === 'LOW_STOCK' && (status === 'IN_TRANSIT' || b.quantity > 15)) return false;
+      if (quickTab === 'HEALTHY' && (status === 'IN_TRANSIT' || r.level !== 'HEALTHY')) return false;
 
       if (!debouncedSearch) return true;
       const target = `${b.batchCode} ${b.product?.name || ''} ${b.product?.nameEn || ''} ${
@@ -222,6 +269,30 @@ export default function InventoryFefoBoard({
 
   const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize));
   const paginatedBatches = filteredBatches.slice((page - 1) * pageSize, page * pageSize);
+
+  const receiveBatchMutation = useMutation({
+    mutationFn: (batchId: string) => inventoryApi.receiveBatch(batchId),
+    onMutate: (batchId) => {
+      setReceivingBatchId(batchId);
+    },
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['checkout-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['product-branch-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['cart-branch-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['order-drawer-branch-stock'] });
+      toast.success(
+        `${t.portalFlow.receiveSuccessToastPrefix} ${updated.batchCode} ${t.portalFlow.receiveSuccessToastSuffix}`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, t.portalFlow.receiveErrorToast));
+    },
+    onSettled: () => {
+      setReceivingBatchId(null);
+    },
+  });
 
   const createBatchMutation = useMutation({
     mutationFn: (payload: CreateInventoryBatchInput) => inventoryApi.createBatch(payload),
@@ -286,11 +357,13 @@ export default function InventoryFefoBoard({
       toast.error(locale === 'en' ? 'Please select a product' : 'Vui lòng chọn sản phẩm');
       return;
     }
-    if (mode === 'ADMIN' && !formState.branchId && !branches[0]?.id) {
+    if (!isManagerRole && !formState.branchId && !branches[0]?.id) {
       toast.error(locale === 'en' ? 'Please select a branch' : 'Vui lòng chọn chi nhánh nhận lô');
       return;
     }
-    const targetBranchId = formState.branchId || (mode === 'ADMIN' ? branches[0]?.id : '');
+    const targetBranchId = isManagerRole
+      ? managerBranchId
+      : formState.branchId || branches[0]?.id || '';
     const payload: CreateInventoryBatchInput = {
       productId: formState.productId,
       batchCode: formState.batchCode.trim().toUpperCase(),
@@ -319,19 +392,29 @@ export default function InventoryFefoBoard({
     <div className="space-y-6">
       <PortalPageHeader
         badge={locale === 'en' ? 'FEFO Cold-Chain Stock Control' : 'Kiểm Soát Hạn Sử Dụng FEFO'}
+        badgeExtra={
+          isManagerRole && resolvedBranchName ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
+              <Store className="w-3 h-3 text-[#F37021]" />
+              <span>
+                {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
+              </span>
+            </span>
+          ) : undefined
+        }
         title={
-          mode === 'ADMIN'
+          !isManagerRole
             ? locale === 'en'
               ? 'All-Branch FEFO Batch Inventory'
               : 'Quản Lý Kho Lô Hàng FEFO Toàn Hệ Thống'
             : locale === 'en'
-            ? `Branch FEFO Inventory${branchName ? ` — ${branchName}` : ''}`
-            : `Kho Lô Hàng FEFO${branchName ? ` — ${branchName}` : ''}`
+            ? `Branch FEFO Inventory${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
+            : `Kho Lô Hàng FEFO${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
         }
         description={
           locale === 'en'
-            ? 'First-Expired, First-Out priority: Red (≤ 24h / Expired), Yellow (≤ 48h), Green (> 48h).'
-            : 'Ưu tiên xuất lô hết hạn trước (FEFO): Đỏ (≤ 24h hoặc hết hạn), Vàng (cận date ≤ 48h), Xanh (còn hạn).'
+            ? 'Confirm IN_TRANSIT batch arrivals to publish AVAILABLE stock; FEFO priority: Red (≤ 24h), Yellow (≤ 48h), Green (> 48h).'
+            : 'Xác nhận nhận các lô đang vận chuyển (IN_TRANSIT) để mở bán (AVAILABLE); ưu tiên FEFO: Đỏ (≤ 24h), Vàng (≤ 48h), Xanh (> 48h).'
         }
         icon={<Boxes className="w-6 h-6" />}
         actionLabel={locale === 'en' ? 'Import New Batch' : 'Nhập lô hàng mới'}
@@ -339,7 +422,7 @@ export default function InventoryFefoBoard({
         onAction={openCreateModal}
         rightSlot={
           <>
-            {mode === 'ADMIN' && (
+            {!isManagerRole && (
               <BranchSelect
                 className="w-60"
                 triggerClassName="bg-[#F8F7F4]"
@@ -402,7 +485,37 @@ export default function InventoryFefoBoard({
         </div>
       )}
 
-      {/* Quick Filter Bar (`Tất cả`, `Cận date <= 48h`, `Sắp hết hàng`, `Còn hạn`) + Search */}
+      {/* IN_TRANSIT Incoming Stock Notice Banner */}
+      {summaryCounts.inTransit > 0 && (
+        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div className="text-xs space-y-0.5">
+              <p className="font-bold text-sky-950 text-sm">
+                {locale === 'en'
+                  ? `${summaryCounts.inTransit} batch(es) currently IN_TRANSIT awaiting branch receipt confirmation`
+                  : `Có ${summaryCounts.inTransit} lô hàng đang vận chuyển (IN_TRANSIT) chờ chi nhánh xác nhận đã nhận`}
+              </p>
+              <p className="text-sky-800">{t.portalFlow.inTransitHint}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickTab('IN_TRANSIT');
+              setPage(1);
+            }}
+            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 cursor-pointer self-start sm:self-center"
+          >
+            {t.portalFlow.filterInTransit} ({summaryCounts.inTransit})
+          </button>
+        </div>
+      )}
+
+      {/* Quick Filter Bar (`Tất cả`, `Đang vận chuyển`, `Cận date <= 48h`, `Sắp hết hàng`, `Còn hạn`) + Search */}
       <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
           {[
@@ -411,6 +524,12 @@ export default function InventoryFefoBoard({
               label: locale === 'en' ? 'All Batches' : 'Tất cả lô',
               count: summaryCounts.total,
               icon: <Boxes className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'IN_TRANSIT' as const,
+              label: t.portalFlow.filterInTransit,
+              count: summaryCounts.inTransit,
+              icon: <Truck className="w-3.5 h-3.5" />,
             },
             {
               id: 'NEAR_EXPIRY' as const,
@@ -506,12 +625,13 @@ export default function InventoryFefoBoard({
                 <tr>
                   <th className="px-4 py-3.5">{locale === 'en' ? 'Batch Code' : 'Mã Lô'}</th>
                   <th className="px-4 py-3.5">{locale === 'en' ? 'Product' : 'Sản Phẩm'}</th>
-                  {mode === 'ADMIN' && (
+                  {!isManagerRole && (
                     <th className="px-4 py-3.5">{locale === 'en' ? 'Branch' : 'Chi Nhánh'}</th>
                   )}
                   <th className="px-4 py-3.5 text-center">
                     {locale === 'en' ? 'Remaining Qty' : 'Tồn Kho'}
                   </th>
+                  <th className="px-4 py-3.5">{t.portalFlow.batchStatusCol}</th>
                   <th className="px-4 py-3.5">
                     {locale === 'en' ? 'Manufactured' : 'Ngày SX'}
                   </th>
@@ -519,20 +639,27 @@ export default function InventoryFefoBoard({
                     {locale === 'en' ? 'Expires At' : 'Hạn Sử Dụng'}
                   </th>
                   <th className="px-4 py-3.5 text-right">
-                    {locale === 'en' ? 'FEFO Priority' : 'Cảnh Báo FEFO'}
+                    {locale === 'en' ? 'FEFO / Receipt Action' : 'Cảnh Báo FEFO / Nhận Hàng'}
                   </th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-stone-100">
                 {paginatedBatches.map((batch) => {
+                  const batchStatus: BatchStatus = batch.status ?? 'AVAILABLE';
+                  const isInTransit = batchStatus === 'IN_TRANSIT';
+                  const isReceiving = receivingBatchId === batch.id;
                   const risk = getBatchFefoRisk(batch.expiresAt, locale);
                   const storageBadge = batch.product?.storageType
                     ? getStorageBadge(batch.product.storageType, locale)
                     : null;
 
+                  const rowClass = isInTransit
+                    ? 'bg-sky-50/50 hover:bg-sky-50 border-l-4 border-l-sky-500'
+                    : risk.rowClass;
+
                   return (
-                    <tr key={batch.id} className={`transition-colors ${risk.rowClass}`}>
+                    <tr key={batch.id} className={`transition-colors ${rowClass}`}>
                       <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#231812] whitespace-nowrap">
                         {batch.batchCode}
                       </td>
@@ -562,7 +689,7 @@ export default function InventoryFefoBoard({
                         </div>
                       </td>
 
-                      {mode === 'ADMIN' && (
+                      {!isManagerRole && (
                         <td className="px-4 py-3.5 text-xs whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
                             <Store className="w-3.5 h-3.5 text-[#F37021]" />
@@ -585,6 +712,28 @@ export default function InventoryFefoBoard({
                         </span>
                       </td>
 
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {batchStatus === 'IN_TRANSIT' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-sky-100 text-sky-800 border-sky-300 text-[11px] font-bold">
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>{t.portalFlow.statusInTransit}</span>
+                          </span>
+                        ) : batchStatus === 'AVAILABLE' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px] font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{t.portalFlow.statusAvailable}</span>
+                          </span>
+                        ) : batchStatus === 'DEPLETED' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-stone-100 text-stone-600 border-stone-200 text-[11px] font-bold">
+                            <span>{t.portalFlow.statusDepleted}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-red-100 text-red-700 border-red-200 text-[11px] font-bold">
+                            <span>{t.portalFlow.statusExpired}</span>
+                          </span>
+                        )}
+                      </td>
+
                       <td className="px-4 py-3.5 text-xs text-stone-600 whitespace-nowrap">
                         {formatDateTime(batch.manufacturedAt, locale)}
                       </td>
@@ -603,18 +752,38 @@ export default function InventoryFefoBoard({
                       </td>
 
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${risk.badgeClass}`}
-                        >
-                          {risk.level === 'URGENT' ? (
-                            <AlertCircle className="w-3.5 h-3.5" />
-                          ) : risk.level === 'WARNING' ? (
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                          ) : (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          )}
-                          <span>{risk.label}</span>
-                        </span>
+                        {isInTransit ? (
+                          <button
+                            type="button"
+                            disabled={isReceiving}
+                            onClick={() => receiveBatchMutation.mutate(batch.id)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                          >
+                            {isReceiving ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <PackageCheck className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {isReceiving
+                                ? t.portalFlow.receivingBtn
+                                : t.portalFlow.confirmReceiveBtn}
+                            </span>
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${risk.badgeClass}`}
+                          >
+                            {risk.level === 'URGENT' ? (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            ) : risk.level === 'WARNING' ? (
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>{risk.label}</span>
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -670,7 +839,7 @@ export default function InventoryFefoBoard({
           onSubmit={handleCreateSubmit}
           className="space-y-4 text-xs sm:text-sm"
         >
-          {mode === 'ADMIN' && (
+          {!isManagerRole && (
             <div>
               <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
                 {locale === 'en' ? 'Target Branch *' : 'Chi nhánh nhận lô *'}

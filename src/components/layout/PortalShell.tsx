@@ -5,8 +5,10 @@ import { useMounted } from '@/hooks/useMounted';
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -69,6 +71,7 @@ export function PortalShell({ roleMode, children }: PortalShellProps) {
 function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, logout, isHydrated } = useAuthStore();
   const { locale, setLocale } = useTranslation();
 
@@ -107,6 +110,19 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
     enabled: Boolean(isHydrated && user),
     refetchInterval: 30000,
   });
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.ORDER_CREATED,
+      REALTIME_EVENTS.ORDER_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+    ],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-batches'] });
+    },
+    { enabled: Boolean(isHydrated && user) }
+  );
 
   const pendingOrders = useMemo(
     () => liveOrders.filter((o) => o.status === 'PENDING'),

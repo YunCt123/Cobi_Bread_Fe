@@ -5,8 +5,10 @@ import { useMounted } from '@/hooks/useMounted';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -47,12 +49,28 @@ const STORAGE_COLORS = ['#059669', '#0284C7', '#D97706'];
 
 export function ManagerDashboardView() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, isHydrated, updateUser } = useAuthStore();
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const [days, setDays] = useState<7 | 30>(7);
   const [branchDetails, setBranchDetails] = useState<Branch | null>(null);
   const mounted = useMounted();
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.ORDER_CREATED,
+      REALTIME_EVENTS.ORDER_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+    ],
+    (_payload, eventName) => {
+      queryClient.invalidateQueries({ queryKey: ['branch-overview-analytics'] });
+      if (eventName === REALTIME_EVENTS.ORDER_CREATED) {
+        toast.info(t.realtime.newOrderToast);
+      }
+    },
+    { enabled: Boolean(isHydrated && user && user.role !== 'CUSTOMER') }
+  );
 
   useEffect(() => {
     async function syncMeAndBranch() {
