@@ -24,6 +24,8 @@ import type { Order, OrderStatus } from '@/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores/cart.store';
 import { useMounted } from '@/hooks/useMounted';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { formatCurrencyVND, formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import { BRAND_ASSETS } from '@/data/cobi-content';
@@ -70,6 +72,15 @@ export function AccountOrdersView() {
     queryFn: () => ordersApi.getMyOrders(locale),
     enabled: Boolean(mounted && isAuthenticated),
   });
+
+  useRealtimeEvent(
+    REALTIME_EVENTS.ORDER_UPDATED,
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      toast.info(t.realtime.orderStatusUpdatedToast);
+    },
+    { enabled: Boolean(mounted && isAuthenticated) }
+  );
 
   const cancelMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.updateStatus(orderId, 'CANCELLED'),

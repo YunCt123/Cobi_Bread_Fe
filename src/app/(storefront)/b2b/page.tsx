@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   Briefcase,
   Truck,
@@ -27,12 +29,21 @@ import { useTranslation } from '@/i18n';
 
 export default function B2bPage() {
   const { t, locale } = useTranslation();
+  const queryClient = useQueryClient();
   const [isDiagramZoomed, setIsDiagramZoomed] = useState(false);
 
   const { data: productData, isLoading } = useQuery({
     queryKey: ['b2b-products', locale],
     queryFn: () => productsApi.getAll({ isB2b: true, limit: 12, lang: locale }),
   });
+
+  useRealtimeEvent(
+    [REALTIME_EVENTS.PRODUCT_UPDATED, REALTIME_EVENTS.CATEGORY_UPDATED],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['b2b-products'] });
+      queryClient.invalidateQueries({ queryKey: ['b2b-rfq-categories'] });
+    }
+  );
 
   const b2bProducts: Product[] = productData?.data || [];
 

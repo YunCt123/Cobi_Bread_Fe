@@ -3,7 +3,7 @@
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   Filter,
@@ -14,18 +14,32 @@ import {
   Briefcase,
   ChevronRight,
   SlidersHorizontal,
-  Loader2,
+  MapPin,
+  Store,
 } from 'lucide-react';
-import { categoriesApi, productsApi } from '@/services';
+import { categoriesApi, inventoryApi, productsApi } from '@/services';
 import { Category, Product, StorageType } from '@/types';
+import { useBranchStore } from '@/stores/branch.store';
+import { useMounted } from '@/hooks/useMounted';
+import { resolveProductStockFromSnapshot } from '@/utils/stock';
+import { getLocalizedRegionLabel } from '@/utils/location';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import ProductCard from '@/components/storefront/ProductCard';
 import { ProductGridSkeleton } from '@/components/common/Skeletons';
 import { EmptyState } from '@/components/common/EmptyState';
-import { useTranslation, getLocalizedCategoryName } from '@/i18n';
+import {
+  useTranslation,
+  getLocalizedBranchName,
+  getLocalizedCategoryName,
+} from '@/i18n';
 
 function ProductsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const mounted = useMounted();
+  const { selectedBranch, openLocationModal } = useBranchStore();
   const { t, locale } = useTranslation();
 
   // Sync initial filters from URL
@@ -42,6 +56,8 @@ function ProductsContent() {
   const localSearch = searchDraft.base === searchParam ? searchDraft.value : searchParam;
   const setLocalSearch = (val: string) =>
     setSearchDraft({ base: searchParam, value: val });
+
+  const activeBranch = mounted ? selectedBranch : null;
 
   // Fetch Categories with ?lang=
   const { data: categories = [] } = useQuery<Category[]>({
@@ -71,6 +87,45 @@ function ProductsContent() {
         lang: locale,
       }),
   });
+
+  // Single-request availabilityMap fetch for all products at selectedBranch
+  const { data: branchAvailabilitySnapshot } = useQuery({
+    queryKey: ['branch-availability-snapshot', activeBranch?.id, locale],
+    queryFn: () => inventoryApi.getBranchAvailabilitySnapshot(activeBranch!.id, locale),
+    enabled: Boolean(activeBranch?.id),
+    staleTime: 20 * 1000,
+  });
+
+  // Realtime sync for inventory, products, categories, and branches
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.CATEGORY_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
+    (_payload, eventName) => {
+      if (eventName === REALTIME_EVENTS.INVENTORY_UPDATED) {
+        if (activeBranch?.id) {
+          queryClient.invalidateQueries({
+            queryKey: ['branch-availability-snapshot', activeBranch.id],
+          });
+        }
+      } else if (eventName === REALTIME_EVENTS.PRODUCT_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['products'] });
+        if (activeBranch?.id) {
+          queryClient.invalidateQueries({
+            queryKey: ['branch-availability-snapshot', activeBranch.id],
+          });
+        }
+      } else if (eventName === REALTIME_EVENTS.CATEGORY_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['categories'] });
+      } else if (eventName === REALTIME_EVENTS.BRANCH_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['branches'] });
+        queryClient.invalidateQueries({ queryKey: ['branches-geo'] });
+      }
+    }
+  );
 
   const products: Product[] = productData?.data || [];
   const meta = productData?.meta;
@@ -168,6 +223,42 @@ function ProductsContent() {
               {t.productsPage.foundSuffix}
             </div>
           )}
+        </div>
+
+        {/* Compact Branch Stock Strip */}
+        <div className="bg-white rounded-2xl border border-[#EFE4D8] px-4 sm:px-5 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-orange-50 text-[#F37021] flex items-center justify-center shrink-0">
+              {activeBranch ? <Store className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+            </span>
+            {activeBranch ? (
+              <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-stone-500 font-medium">
+                  {t.stockControl.viewingBranchStockPrefix}
+                </span>
+                <strong className="text-[#231812] font-bold truncate">
+                  {getLocalizedBranchName(activeBranch, locale)}
+                </strong>
+                {getLocalizedRegionLabel(activeBranch, locale) && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">
+                    {getLocalizedRegionLabel(activeBranch, locale)}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-stone-600 font-medium">
+                {t.stockControl.noBranchSelectedBanner}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={openLocationModal}
+            className="px-3.5 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+          >
+            {activeBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
+          </button>
         </div>
 
         {/* Main Grid: Filters Sidebar + Catalog */}
@@ -398,9 +489,25 @@ function ProductsContent() {
             ) : (
               /* Products Grid */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {products.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
+                {products.map((product) => {
+                  const hasSnapshot = Boolean(activeBranch && branchAvailabilitySnapshot);
+                  const stockQty = hasSnapshot
+                    ? resolveProductStockFromSnapshot(branchAvailabilitySnapshot, product.id)
+                        .availableQty
+                    : undefined;
+                  const activeBranchName = activeBranch
+                    ? getLocalizedBranchName(activeBranch, locale)
+                    : null;
+
+                  return (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      availableQty={stockQty}
+                      branchName={activeBranchName}
+                    />
+                  );
+                })}
               </div>
             )}
 

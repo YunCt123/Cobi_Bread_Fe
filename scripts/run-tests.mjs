@@ -56,3 +56,5 @@ const requireFn = Module.createRequire(import.meta.url);
 requireFn(path.join(srcDir, '__tests__', 'customer-ux.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'qr-and-upload.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'b2b-rfq.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'branch-stock-order.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'realtime-and-availability.test.ts'));

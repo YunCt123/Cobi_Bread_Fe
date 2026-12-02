@@ -53,6 +53,8 @@ import {
   resolveCategoryIdFromQr,
   type ParsedQrProductData,
 } from '@/utils/qrProductParser';
+import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export function AdminProductsView() {
   const router = useRouter();
@@ -140,6 +142,20 @@ export function AdminProductsView() {
       }),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
   });
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.CATEGORY_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+    ],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+    },
+    { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
+  );
 
   const products = productsData?.data || [];
   const meta = productsData?.meta;

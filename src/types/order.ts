@@ -9,7 +9,9 @@ export type OrderStatus =
   | 'DELIVERED'
   | 'CANCELLED';
 
-export type PaymentMethod = 'COD' | 'VNPAY' | 'MOMO' | 'BANK_TRANSFER';
+export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER';
+
+export type PaymentMethod = ActivePaymentMethod | 'VNPAY' | 'MOMO';
 
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED';
 
@@ -28,6 +30,7 @@ export interface OrderItem {
   batchId?: string | null;
   quantity: number;
   unitPrice: number;
+  currentBranchRemainingQty?: number | null;
   createdAt?: string;
   product?: {
     id: string;
@@ -51,6 +54,7 @@ export interface Order {
   orderCode: string;
   userId: string;
   branchId?: string | null;
+  customerEmail?: string | null;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
@@ -66,6 +70,7 @@ export interface Order {
     name: string;
     nameEn?: string | null;
     city?: string;
+    region?: string | null;
     address?: string;
     phone?: string;
   } | null;
@@ -78,6 +83,7 @@ export interface Order {
 
 export interface CreateOrderInput {
   branchId?: string;
+  customerEmail?: string;
   items: Array<{ productId: string; quantity: number }>;
   paymentMethod: PaymentMethod;
   deliveryType: DeliveryType;

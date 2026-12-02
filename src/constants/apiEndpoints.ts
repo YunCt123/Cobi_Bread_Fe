@@ -6,6 +6,7 @@ export const API_ENDPOINTS = {
   },
   BRANCHES: {
     BASE: '/branches',
+    REGIONS: '/branches/regions',
     BY_ID: (id: string) => `/branches/${id}`,
     STATUS: (id: string) => `/branches/${id}/status`,
   },
@@ -17,10 +18,12 @@ export const API_ENDPOINTS = {
     BASE: '/products',
     BY_SLUG: (slug: string) => `/products/${slug}`,
     BY_ID: (id: string) => `/products/${id}`,
+    BRANCH_AVAILABILITY: (id: string) => `/products/${id}/branch-availability`,
   },
   INVENTORY: {
     AVAILABILITY: '/inventory/availability',
     BATCHES: '/inventory/batches',
+    RECEIVE_BATCH: (id: string) => `/inventory/batches/${id}/receive`,
   },
   ORDERS: {
     BASE: '/orders',

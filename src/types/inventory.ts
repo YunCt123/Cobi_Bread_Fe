@@ -1,6 +1,6 @@
 import type { StorageType } from './product';
 
-export type BatchStatus = 'AVAILABLE' | 'DEPLETED' | 'EXPIRED';
+export type BatchStatus = 'IN_TRANSIT' | 'AVAILABLE' | 'DEPLETED' | 'EXPIRED';
 
 export interface InventoryBatch {
   id: string;
@@ -12,6 +12,7 @@ export interface InventoryBatch {
   expiresAt: string;
   expiredAt?: string;
   status?: BatchStatus;
+  receivedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
   product?: {
@@ -27,6 +28,7 @@ export interface InventoryBatch {
     name: string;
     nameEn?: string | null;
     city?: string;
+    region?: string | null;
   };
 }
 
@@ -37,6 +39,7 @@ export interface CreateInventoryBatchInput {
   quantity: number;
   manufacturedAt: string;
   expiresAt: string;
+  status?: BatchStatus;
 }
 
 export type CreateBatchPayload = CreateInventoryBatchInput;
@@ -48,6 +51,9 @@ export interface ProductAvailability {
   productName: string;
   sku: string;
   totalAvailable: number;
+  availableQty?: number;
+  isOutOfStock?: boolean;
+  inTransitQty?: number;
   batchesCount: number;
   earliestExpiry: string | null;
   activeBatches: Array<{
@@ -55,7 +61,37 @@ export interface ProductAvailability {
     batchCode: string;
     quantity: number;
     expiresAt: string;
+    status?: BatchStatus;
   }>;
+}
+
+export interface BranchAvailabilitySnapshot {
+  branchId: string;
+  branchName?: string;
+  region?: string | null;
+  items: ProductAvailability[];
+  availabilityMap: Record<string, number>;
+}
+
+export interface ProductBranchAvailabilityItem {
+  branchId: string;
+  branchName: string;
+  branchNameEn?: string | null;
+  address?: string | null;
+  addressEn?: string | null;
+  city?: string | null;
+  cityEn?: string | null;
+  region?: string | null;
+  regionEn?: string | null;
+  phone?: string | null;
+  openHours?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceKm?: number | null;
+  availableQty: number;
+  inTransitQty?: number;
+  isAvailable: boolean;
+  earliestExpiry?: string | null;
 }
 
 export type BranchInventoryAvailability = ProductAvailability[];

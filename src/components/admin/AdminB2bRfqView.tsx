@@ -45,6 +45,8 @@ import type {
   BusinessType,
   UpdateB2bRfqStatusInput,
 } from '@/types';
+import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 const RFQ_STATUSES: B2bRfqStatus[] = [
   'NEW',
@@ -123,6 +125,17 @@ export function AdminB2bRfqView() {
     queryFn: () => b2bRfqApi.getAll(),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
   });
+
+  useRealtimeEvent(
+    [REALTIME_EVENTS.B2B_CREATED, REALTIME_EVENTS.B2B_UPDATED],
+    (_payload, eventName) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-b2b-rfq'] });
+      if (eventName === REALTIME_EVENTS.B2B_CREATED) {
+        toast.info(t.realtime.newB2bToast);
+      }
+    },
+    { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
+  );
 
   useEffect(() => {
     if (isError && error) {

@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { ProductDetailSkeleton } from '@/components/common/Skeletons';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
@@ -23,14 +25,22 @@ import {
   Briefcase,
   Truck,
   ShieldCheck,
+  MapPin,
+  Store,
+  Ban,
 } from 'lucide-react';
-import { productsApi } from '@/services';
-import { Product } from '@/types';
+import { branchesApi, productsApi } from '@/services';
+import type { Branch, Product, ProductBranchAvailabilityItem } from '@/types';
 import { useCartStore } from '@/stores/cart.store';
+import { useBranchStore } from '@/stores/branch.store';
+import { useMounted } from '@/hooks/useMounted';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { clampQuantityToStock } from '@/utils/stock';
+import { getBranchDistanceKm, getLocalizedRegionLabel } from '@/utils/location';
 import {
   useTranslation,
+  getLocalizedBranchName,
   getLocalizedProductName,
   getLocalizedProductDescription,
   getLocalizedProductIngredients,
@@ -40,17 +50,161 @@ import {
 export default function ProductDetailPage() {
   const params = useParams();
   const slug = params.slug as string;
-  const { addItem } = useCartStore();
+  const queryClient = useQueryClient();
+  const mounted = useMounted();
+  const { items: cartItems, addItem } = useCartStore();
+  const {
+    selectedBranch,
+    selectedRegion,
+    userLocation,
+    setSelectedBranch,
+    setSelectedRegion,
+    openLocationModal,
+  } = useBranchStore();
   const { t, locale } = useTranslation();
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [activeRegionTab, setActiveRegionTab] = useState<string | null>(null);
+  const [inlineStockError, setInlineStockError] = useState<string | null>(null);
 
   const { data: product, isLoading, isError } = useQuery<Product>({
     queryKey: ['product', slug, locale],
     queryFn: () => productsApi.getBySlug(slug, locale),
     enabled: Boolean(slug),
   });
+
+  const { data: allBranches = [] } = useQuery<Branch[]>({
+    queryKey: ['branches', locale],
+    queryFn: () => branchesApi.getAll(locale),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const {
+    data: branchAvailability = [],
+    isLoading: isLoadingAvailability,
+  } = useQuery<ProductBranchAvailabilityItem[]>({
+    queryKey: [
+      'product-branch-availability',
+      product?.id,
+      userLocation?.lat ?? null,
+      userLocation?.lng ?? null,
+      locale,
+    ],
+    queryFn: () =>
+      productsApi.getBranchAvailability(product!.id, {
+        lat: userLocation?.lat,
+        lng: userLocation?.lng,
+        lang: locale,
+      }),
+    enabled: Boolean(product?.id),
+    staleTime: 30 * 1000,
+  });
+
+  // Realtime sync for inventory, product details, categories, and branches
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.CATEGORY_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
+    (_payload, eventName) => {
+      if (eventName === REALTIME_EVENTS.INVENTORY_UPDATED && product?.id) {
+        queryClient.invalidateQueries({
+          queryKey: ['product-branch-availability', product.id],
+        });
+      } else if (eventName === REALTIME_EVENTS.PRODUCT_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['product', slug] });
+        if (product?.id) {
+          queryClient.invalidateQueries({
+            queryKey: ['product-branch-availability', product.id],
+          });
+        }
+      } else if (eventName === REALTIME_EVENTS.CATEGORY_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['product', slug] });
+      } else if (eventName === REALTIME_EVENTS.BRANCH_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['branches'] });
+        if (product?.id) {
+          queryClient.invalidateQueries({
+            queryKey: ['product-branch-availability', product.id],
+          });
+        }
+      }
+    }
+  );
+
+  // Group regions present in branch availability
+  const regionTabs = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const item of branchAvailability) {
+      const key = (item.region || item.city || '').trim();
+      if (!key) continue;
+      const existing = map.get(key.toLowerCase());
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key.toLowerCase(), {
+          key,
+          label: getLocalizedRegionLabel(item, locale) || key,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [branchAvailability, locale]);
+
+  const effectiveRegionTab = useMemo(() => {
+    if (activeRegionTab !== null) return activeRegionTab;
+    if (selectedRegion) {
+      const match = regionTabs.find(
+        (r) => r.key.toLowerCase() === selectedRegion.toLowerCase()
+      );
+      if (match) return match.key;
+    }
+    return 'ALL';
+  }, [activeRegionTab, selectedRegion, regionTabs]);
+
+  const displayedBranchAvailability = useMemo(() => {
+    const filtered =
+      effectiveRegionTab === 'ALL'
+        ? branchAvailability
+        : branchAvailability.filter((item) => {
+            const key = (item.region || item.city || '').trim().toLowerCase();
+            return key === effectiveRegionTab.toLowerCase();
+          });
+
+    return [...filtered].sort((a, b) => {
+      if (a.availableQty > 0 && b.availableQty === 0) return -1;
+      if (a.availableQty === 0 && b.availableQty > 0) return 1;
+      const distA = getBranchDistanceKm(a, userLocation);
+      const distB = getBranchDistanceKm(b, userLocation);
+      if (distA !== null && distB !== null) return distA - distB;
+      return a.branchName.localeCompare(b.branchName);
+    });
+  }, [branchAvailability, effectiveRegionTab, userLocation]);
+
+  const currentBranch = mounted ? selectedBranch : null;
+
+  const selectedBranchAvailability = useMemo(() => {
+    if (!currentBranch) return null;
+    return branchAvailability.find((b) => b.branchId === currentBranch.id) || null;
+  }, [branchAvailability, currentBranch]);
+
+  const qtyAlreadyInCart = useMemo(() => {
+    if (!mounted || !product) return 0;
+    const found = cartItems.find((i) => i.productId === product.id);
+    return found?.quantity ?? 0;
+  }, [mounted, cartItems, product]);
+
+  const availableQtyAtBranch = selectedBranchAvailability?.availableQty ?? null;
+  const remainingAddable =
+    availableQtyAtBranch !== null ? Math.max(0, availableQtyAtBranch - qtyAlreadyInCart) : null;
+
+  const displayQuantity =
+    remainingAddable !== null && remainingAddable > 0
+      ? Math.min(quantity, remainingAddable)
+      : quantity;
 
   if (isLoading) {
     return <ProductDetailSkeleton />;
@@ -86,10 +240,123 @@ export default function ProductDetailPage() {
   const productIngredients = getLocalizedProductIngredients(product, locale);
   const categoryName = getLocalizedCategoryName(product.category, locale);
 
-  const handleAddToCart = () => {
-    addItem(product, quantity);
+  const handleSelectAvailabilityBranch = (item: ProductBranchAvailabilityItem) => {
+    if (item.availableQty <= 0) return;
+
+    const fullBranch = allBranches.find((b) => b.id === item.branchId);
+    const branchObj: Branch = fullBranch ?? {
+      id: item.branchId,
+      name: item.branchName,
+      nameEn: item.branchNameEn ?? null,
+      address: item.address || '',
+      addressEn: item.addressEn ?? null,
+      city: item.city || item.region || '',
+      cityEn: item.cityEn ?? item.regionEn ?? null,
+      region: item.region ?? item.city ?? null,
+      regionEn: item.regionEn ?? item.cityEn ?? null,
+      latitude: item.latitude ?? null,
+      longitude: item.longitude ?? null,
+      distanceKm: item.distanceKm ?? null,
+      openHours: item.openHours || '07:00 - 21:00',
+      phone: item.phone || '0909 459 387',
+      isActive: true,
+    };
+
+    setSelectedBranch(branchObj);
+    if (item.region || item.city) {
+      setSelectedRegion(item.region || item.city || null);
+    }
+    setInlineStockError(null);
+
+    const nextRemaining = Math.max(0, item.availableQty - qtyAlreadyInCart);
+    if (nextRemaining > 0 && quantity > nextRemaining) {
+      setQuantity(nextRemaining);
+    } else if (quantity < 1) {
+      setQuantity(1);
+    }
+
     toast.success(
-      `${t.productDetail.addedToastPrefix} ${quantity} ${t.productDetail.addedToastMid} ${productName} ${t.productDetail.addedToastSuffix}`
+      `${t.location.selectedToastPrefix} ${getLocalizedBranchName(branchObj, locale)}`
+    );
+  };
+
+  const applyQuantityChange = (rawNext: number) => {
+    setInlineStockError(null);
+
+    if (availableQtyAtBranch === null) {
+      setQuantity(Math.max(1, Math.floor(rawNext || 1)));
+      return;
+    }
+
+    const limit = remainingAddable ?? 0;
+    const clamped = clampQuantityToStock(rawNext, limit);
+
+    if (clamped.outOfStock) {
+      const msg =
+        availableQtyAtBranch === 0
+          ? t.stockControl.selectedBranchOutOfStock
+          : t.stockControl.cartAlreadyMaxed;
+      setInlineStockError(msg);
+      toast.warning(msg);
+      setQuantity(1);
+      return;
+    }
+
+    setQuantity(clamped.quantity);
+    if (clamped.clamped) {
+      const msg = `${t.stockControl.maxStockWarningPrefix} ${availableQtyAtBranch} ${t.stockControl.maxStockWarningSuffix}`;
+      setInlineStockError(msg);
+      toast.warning(msg);
+    }
+  };
+
+  const isSelectedBranchOutOfStock =
+    Boolean(currentBranch) && availableQtyAtBranch !== null && availableQtyAtBranch <= 0;
+  const isCartAlreadyAtMax =
+    Boolean(currentBranch) &&
+    availableQtyAtBranch !== null &&
+    availableQtyAtBranch > 0 &&
+    remainingAddable === 0;
+
+  const handleAddToCart = () => {
+    if (!currentBranch) {
+      toast.info(t.stockControl.branchRequiredTitle);
+      openLocationModal();
+      return;
+    }
+
+    if (availableQtyAtBranch !== null) {
+      if (availableQtyAtBranch <= 0) {
+        setInlineStockError(t.stockControl.selectedBranchOutOfStock);
+        toast.error(t.stockControl.selectedBranchOutOfStock);
+        return;
+      }
+
+      const limit = remainingAddable ?? 0;
+      if (limit <= 0) {
+        setInlineStockError(t.stockControl.cartAlreadyMaxed);
+        toast.warning(t.stockControl.cartAlreadyMaxed);
+        return;
+      }
+
+      const clamped = clampQuantityToStock(displayQuantity, limit);
+      if (clamped.clamped) {
+        const msg = `${t.stockControl.maxStockWarningPrefix} ${availableQtyAtBranch} ${t.stockControl.maxStockWarningSuffix}`;
+        setInlineStockError(msg);
+        toast.warning(msg);
+        setQuantity(clamped.quantity);
+      }
+
+      addItem(product, clamped.quantity);
+      toast.success(
+        `${t.productDetail.addedToastPrefix} ${clamped.quantity} ${t.productDetail.addedToastMid} ${productName} ${t.productDetail.addedToastSuffix}`
+      );
+      return;
+    }
+
+    addItem(product, displayQuantity);
+    toast.success(
+      `${t.productDetail.addedToastPrefix} ${displayQuantity} ${t.productDetail.addedToastMid} ${productName} ${t.productDetail.addedToastSuffix}`
     );
   };
 
@@ -167,7 +434,7 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            {/* RIGHT: Key Details & Add to Cart */}
+            {/* RIGHT: Key Details, Live Branch Availability & Add to Cart */}
             <div className="flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -191,7 +458,7 @@ export default function ProductDetailPage() {
 
                 <div className="flex items-baseline gap-3">
                   <span className="text-3xl font-black text-[#F37021]">
-                    {formatVND(product.price)}
+                    {formatVND(product.price, locale)}
                   </span>
                   <span className="text-xs text-stone-500 font-medium flex items-center gap-1">
                     <Scale className="w-3.5 h-3.5" />
@@ -205,6 +472,141 @@ export default function ProductDetailPage() {
                     {productDesc}
                   </p>
                 )}
+
+                {/* Branch Stock Availability Panel */}
+                <div className="rounded-2xl border border-[#EFE4D8] bg-[#FAF7F2] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#231812] flex items-center gap-1.5">
+                        <Store className="w-4 h-4 text-[#F37021]" />
+                        <span>{t.stockControl.branchAvailabilityTitle}</span>
+                      </h3>
+                      <p className="text-[11px] text-stone-500 mt-0.5">
+                        {t.stockControl.branchAvailabilitySubtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openLocationModal}
+                      className="text-[11px] font-bold text-[#F37021] hover:underline shrink-0 cursor-pointer"
+                    >
+                      {t.location.changeBranchBtn}
+                    </button>
+                  </div>
+
+                  {/* Region Filter Pills */}
+                  {regionTabs.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveRegionTab('ALL')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                          effectiveRegionTab === 'ALL'
+                            ? 'bg-[#231812] text-white border-[#231812]'
+                            : 'bg-white text-stone-600 border-stone-200 hover:border-[#F37021]'
+                        }`}
+                      >
+                        {t.location.allRegions}
+                      </button>
+                      {regionTabs.map((reg) => (
+                        <button
+                          key={reg.key}
+                          type="button"
+                          onClick={() => setActiveRegionTab(reg.key)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                            effectiveRegionTab.toLowerCase() === reg.key.toLowerCase()
+                              ? 'bg-[#F37021] text-white border-[#F37021]'
+                              : 'bg-white text-stone-600 border-stone-200 hover:border-[#F37021]'
+                          }`}
+                        >
+                          {reg.label} ({reg.count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {isLoadingAvailability ? (
+                    <div className="py-5 flex items-center justify-center gap-2 text-xs text-stone-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#F37021]" />
+                      <span>{t.stockControl.loadingAvailability}</span>
+                    </div>
+                  ) : displayedBranchAvailability.length === 0 ? (
+                    <div className="py-3 text-xs text-stone-500 text-center bg-white rounded-xl border border-stone-200">
+                      {t.location.noBranchesInRegion}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {displayedBranchAvailability.map((bItem) => {
+                        const isOutOfStock = bItem.availableQty <= 0;
+                        const isSelected = currentBranch?.id === bItem.branchId;
+                        const distKm = getBranchDistanceKm(bItem, userLocation);
+                        const branchLabel =
+                          locale === 'en' && bItem.branchNameEn
+                            ? bItem.branchNameEn
+                            : bItem.branchName;
+                        const regionLabel = getLocalizedRegionLabel(bItem, locale);
+
+                        return (
+                          <button
+                            key={bItem.branchId}
+                            type="button"
+                            disabled={isOutOfStock}
+                            onClick={() => handleSelectAvailabilityBranch(bItem)}
+                            className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                              isOutOfStock
+                                ? 'bg-stone-100/80 border-stone-200 opacity-70 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-orange-50/70 border-[#F37021] ring-1 ring-[#F37021]/30 cursor-pointer'
+                                : 'bg-white border-stone-200 hover:border-[#F37021]/70 cursor-pointer'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-[#231812] truncate">
+                                  {branchLabel}
+                                </span>
+                                {regionLabel && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-stone-100 text-stone-600">
+                                    {regionLabel}
+                                  </span>
+                                )}
+                                {distKm !== null && (
+                                  <span className="text-[10px] font-mono text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
+                                    ~{distKm} {t.location.distanceSuffix}
+                                  </span>
+                                )}
+                              </div>
+                              {bItem.address && (
+                                <p className="text-[11px] text-stone-500 truncate">
+                                  {locale === 'en' && bItem.addressEn
+                                    ? bItem.addressEn
+                                    : bItem.address}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isOutOfStock ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold">
+                                  <Ban className="w-3 h-3" />
+                                  <span>{t.stockControl.outOfStock}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold tabular-nums">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                  <span>
+                                    {t.stockControl.availablePrefix} {bItem.availableQty}{' '}
+                                    {t.stockControl.availableSuffix}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 {/* Storage Guidelines Cards */}
                 <div className="bg-[#FAF7F2] rounded-2xl p-4 border border-stone-200/80 space-y-3">
@@ -264,23 +666,86 @@ export default function ProductDetailPage() {
 
               {/* Quantity & Add To Cart Action */}
               <div className="pt-4 border-t border-stone-100 space-y-3">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  {/* Qty Selector */}
-                  <div className="flex items-center justify-between border border-stone-300 rounded-xl bg-white px-2 py-1.5 w-full sm:w-36">
+                {/* Active branch indicator */}
+                {currentBranch ? (
+                  <div className="flex items-center justify-between gap-2 text-xs bg-stone-50 border border-stone-200/80 rounded-xl px-3.5 py-2">
+                    <span className="inline-flex items-center gap-1.5 text-stone-600 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-[#F37021] shrink-0" />
+                      <span className="truncate">
+                        {t.location.servingBranchPrefix}{' '}
+                        <strong className="text-[#231812]">
+                          {getLocalizedBranchName(currentBranch, locale)}
+                        </strong>
+                      </span>
+                    </span>
+                    {qtyAlreadyInCart > 0 && (
+                      <span className="text-[11px] font-bold text-[#F37021] shrink-0">
+                        {t.stockControl.inCartNoticePrefix} {qtyAlreadyInCart}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 text-xs bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 text-amber-900">
+                    <span className="font-semibold">{t.stockControl.selectBranchToOrder}</span>
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      onClick={openLocationModal}
+                      className="font-bold text-[#F37021] hover:underline shrink-0 cursor-pointer"
+                    >
+                      {t.location.selectBranchBtn}
+                    </button>
+                  </div>
+                )}
+
+                {(inlineStockError || isSelectedBranchOutOfStock || isCartAlreadyAtMax) && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <span>
+                      {inlineStockError ||
+                        (isSelectedBranchOutOfStock
+                          ? t.stockControl.selectedBranchOutOfStock
+                          : t.stockControl.cartAlreadyMaxed)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  {/* Qty Selector with hard max = availableQty */}
+                  <div className="flex items-center justify-between border border-stone-300 rounded-xl bg-white px-2 py-1.5 w-full sm:w-40">
+                    <button
+                      type="button"
+                      disabled={isSelectedBranchOutOfStock || displayQuantity <= 1}
+                      onClick={() => applyQuantityChange(displayQuantity - 1)}
                       aria-label="Decrease quantity"
-                      className="p-1.5 text-stone-600 hover:bg-stone-100 rounded-lg transition-colors cursor-pointer"
+                      className="p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
-                    <span className="font-bold text-sm text-[#231812]">{quantity}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={remainingAddable !== null ? Math.max(1, remainingAddable) : undefined}
+                      disabled={isSelectedBranchOutOfStock || isCartAlreadyAtMax}
+                      value={displayQuantity}
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
+                        if (!Number.isNaN(parsed)) {
+                          applyQuantityChange(parsed);
+                        }
+                      }}
+                      aria-label="Quantity"
+                      className="w-14 text-center font-bold text-sm text-[#231812] bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => q + 1)}
+                      disabled={
+                        isSelectedBranchOutOfStock ||
+                        isCartAlreadyAtMax ||
+                        (remainingAddable !== null && displayQuantity >= remainingAddable)
+                      }
+                      onClick={() => applyQuantityChange(displayQuantity + 1)}
                       aria-label="Increase quantity"
-                      className="p-1.5 text-stone-600 hover:bg-stone-100 rounded-lg transition-colors cursor-pointer"
+                      className="p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -289,12 +754,20 @@ export default function ProductDetailPage() {
                   {/* Add To Cart Button */}
                   <button
                     type="button"
+                    disabled={isSelectedBranchOutOfStock || isCartAlreadyAtMax}
                     onClick={handleAddToCart}
-                    className="flex-1 py-3.5 px-6 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="flex-1 py-3.5 px-6 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 disabled:shadow-none transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-5 h-5" />
                     <span>
-                      {t.productDetail.addToCartBtn} • {formatVND(product.price * quantity)}
+                      {isSelectedBranchOutOfStock
+                        ? t.stockControl.outOfStock
+                        : !currentBranch
+                        ? t.stockControl.selectBranchToOrder
+                        : `${t.productDetail.addToCartBtn} • ${formatVND(
+                            product.price * displayQuantity,
+                            locale
+                          )}`}
                     </span>
                   </button>
                 </div>

@@ -6,7 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ArrowRight,
   Building2,
@@ -55,6 +57,7 @@ const BUSINESS_TYPE_ENUM = z.enum([
 
 function B2bRfqFormInner() {
   const { t, locale } = useTranslation();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const interestParam = searchParams.get('interest')?.trim() || '';
   const [submittedRfq, setSubmittedRfq] = useState<B2bRfq | null>(null);
@@ -64,6 +67,10 @@ function B2bRfqFormInner() {
   const { data: categories = [], isLoading: isLoadingCategories } = useQuery<Category[]>({
     queryKey: ['b2b-rfq-categories', locale],
     queryFn: () => categoriesApi.getAll(locale),
+  });
+
+  useRealtimeEvent(REALTIME_EVENTS.CATEGORY_UPDATED, () => {
+    queryClient.invalidateQueries({ queryKey: ['b2b-rfq-categories'] });
   });
 
   const sortedCategories = useMemo(() => {

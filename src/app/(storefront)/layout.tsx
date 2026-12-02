@@ -2,6 +2,8 @@ import React from 'react';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { TrafficTracker } from '@/components/storefront/TrafficTracker';
+import { LocationPromptBanner } from '@/components/storefront/LocationPromptBanner';
+import { LocationBranchModal } from '@/components/storefront/LocationBranchModal';
 
 export default function StorefrontLayout({
   children,
@@ -12,6 +14,8 @@ export default function StorefrontLayout({
     <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
       <TrafficTracker />
       <Header />
+      <LocationPromptBanner />
+      <LocationBranchModal />
       <main className="flex-1 flex flex-col">{children}</main>
       <Footer />
     </div>

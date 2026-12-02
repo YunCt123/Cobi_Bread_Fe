@@ -1,12 +1,14 @@
 'use client';
 
 import { useMounted } from '@/hooks/useMounted';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { QuickSearchModal } from '@/components/storefront/QuickSearchModal';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { 
   MapPin, 
   ChevronDown, 
@@ -24,19 +26,24 @@ import {
   ClipboardList
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
+import { useBranchStore } from '@/stores/branch.store';
 import { useCartStore } from '@/stores/cart.store';
 import { categoriesApi } from '@/services';
 import { Category } from '@/types';
 import { BRAND_ASSETS, getCategoryThumbnail } from '@/data/cobi-content';
+import { getLocalizedRegionLabel } from '@/utils/location';
 import {
   useTranslation,
+  getLocalizedBranchName,
   getLocalizedCategoryName,
 } from '@/i18n';
 
 export function Header() {
   const router = useRouter();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { selectedBranch, openLocationModal } = useBranchStore();
   const { openCart, getTotalItems } = useCartStore();
   const { t, locale, setLocale } = useTranslation();
 
@@ -45,6 +52,29 @@ export function Header() {
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  const megaMenuRef = useRef<HTMLDivElement | null>(null);
+  const megaMenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearMegaMenuTimer = () => {
+    if (megaMenuCloseTimerRef.current) {
+      clearTimeout(megaMenuCloseTimerRef.current);
+      megaMenuCloseTimerRef.current = null;
+    }
+  };
+
+  const handleOpenMegaMenu = () => {
+    clearMegaMenuTimer();
+    setIsMegaMenuOpen(true);
+  };
+
+  const handleScheduleCloseMegaMenu = () => {
+    clearMegaMenuTimer();
+    megaMenuCloseTimerRef.current = setTimeout(() => {
+      setIsMegaMenuOpen(false);
+      megaMenuCloseTimerRef.current = null;
+    }, 150);
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -55,10 +85,51 @@ export function Header() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (megaMenuRef.current && !megaMenuRef.current.contains(event.target as Node)) {
+        clearMegaMenuTimer();
+        setIsMegaMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        clearMegaMenuTimer();
+        setIsMegaMenuOpen(false);
+      }
+    };
+
+    if (isMegaMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      window.addEventListener('keydown', handleKeyDown);
+    }
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMegaMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      clearMegaMenuTimer();
+    };
+  }, []);
+
   // Fetch categories
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ['categories', locale],
     queryFn: () => categoriesApi.getAll(locale),
+  });
+
+  useRealtimeEvent(REALTIME_EVENTS.CATEGORY_UPDATED, () => {
+    queryClient.invalidateQueries({ queryKey: ['categories'] });
+  });
+
+  useRealtimeEvent(REALTIME_EVENTS.BRANCH_UPDATED, () => {
+    queryClient.invalidateQueries({ queryKey: ['branches'] });
+    queryClient.invalidateQueries({ queryKey: ['branches-geo'] });
+    queryClient.invalidateQueries({ queryKey: ['branch-regions'] });
   });
 
   const handleLogout = () => {
@@ -151,14 +222,24 @@ export function Header() {
 
             <span className="text-stone-700">|</span>
 
-            {/* 5 Store Locations Link */}
-            <Link
-              href="/stores"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700/80 text-amber-200 text-[11px] font-semibold transition-all"
+            {/* Interactive Region & Branch Picker */}
+            <button
+              type="button"
+              onClick={openLocationModal}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700/80 text-amber-200 text-[11px] font-semibold transition-all cursor-pointer max-w-[230px]"
             >
               <MapPin className="w-3 h-3 text-[#F37021] shrink-0" />
-              <span>{t.common.fiveStores}</span>
-            </Link>
+              <span className="truncate">
+                {mounted && selectedBranch
+                  ? `${
+                      getLocalizedRegionLabel(selectedBranch, locale)
+                        ? `${getLocalizedRegionLabel(selectedBranch, locale)} • `
+                        : ''
+                    }${getLocalizedBranchName(selectedBranch, locale)}`
+                  : t.location.selectBranchBtn}
+              </span>
+              <ChevronDown className="w-3 h-3 text-stone-400 shrink-0" />
+            </button>
           </div>
         </div>
       </div>
@@ -188,17 +269,23 @@ export function Header() {
             {/* Center: Desktop Navigation & Mega-menu */}
             <nav className="hidden lg:flex items-center gap-1 font-semibold text-xs sm:text-sm text-[#231812]">
               
-              {/* Mega-menu Menu (Danh mục bánh) */}
+              {/* Mega-menu Menu (Danh mục bánh) — zero hover gap via pt-2 bridge + 150ms close delay */}
               <div
+                ref={megaMenuRef}
                 className="relative"
-                onMouseEnter={() => setIsMegaMenuOpen(true)}
-                onMouseLeave={() => setIsMegaMenuOpen(false)}
+                onMouseEnter={handleOpenMegaMenu}
+                onMouseLeave={handleScheduleCloseMegaMenu}
               >
                 <button
                   type="button"
-                  onClick={() => setIsMegaMenuOpen(!isMegaMenuOpen)}
+                  aria-expanded={isMegaMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    clearMegaMenuTimer();
+                    setIsMegaMenuOpen((prev) => !prev);
+                  }}
                   className={`flex items-center gap-1 px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
-                    pathname.startsWith('/products')
+                    pathname.startsWith('/products') || isMegaMenuOpen
                       ? 'text-[#F37021] font-bold bg-white shadow-2xs'
                       : 'hover:text-[#F37021] hover:bg-stone-100/70'
                   }`}
@@ -212,63 +299,69 @@ export function Header() {
                   />
                 </button>
 
-                {/* Mega-menu Dropdown Container */}
+                {/* Transparent hover bridge (pt-2 instead of mt-1) prevents premature mouseleave */}
                 {isMegaMenuOpen && (
-                  <div className="absolute left-0 mt-1 w-[540px] bg-white rounded-3xl border border-stone-200 shadow-2xl p-5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
-                      <div>
-                        <span className="text-xs font-bold uppercase tracking-wider text-[#231812] flex items-center gap-1.5">
-                          {t.header.megaTitle}
-                        </span>
-                        <p className="text-[11px] text-stone-500">{t.header.megaSubtitle}</p>
+                  <div
+                    className="absolute left-0 top-full pt-2 z-50"
+                    onMouseEnter={handleOpenMegaMenu}
+                    onMouseLeave={handleScheduleCloseMegaMenu}
+                  >
+                    <div className="w-[540px] bg-white rounded-3xl border border-stone-200 shadow-2xl p-5 animate-in fade-in slide-in-from-top-1 duration-150">
+                      <div className="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
+                        <div>
+                          <span className="text-xs font-bold uppercase tracking-wider text-[#231812] flex items-center gap-1.5">
+                            {t.header.megaTitle}
+                          </span>
+                          <p className="text-[11px] text-stone-500">{t.header.megaSubtitle}</p>
+                        </div>
+                        <Link
+                          href="/products"
+                          onClick={() => setIsMegaMenuOpen(false)}
+                          className="text-xs text-[#F37021] font-bold hover:underline"
+                        >
+                          {t.common.viewAll} →
+                        </Link>
                       </div>
-                      <Link
-                        href="/products"
-                        onClick={() => setIsMegaMenuOpen(false)}
-                        className="text-xs text-[#F37021] font-bold hover:underline"
-                      >
-                        {t.common.viewAll} →
-                      </Link>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {categories.map((cat) => {
-                        const displayName = getLocalizedCategoryName(cat, locale);
-                        return (
-                          <Link
-                            key={cat.id}
-                            href={`/products?categorySlug=${cat.slug}`}
-                            onClick={() => setIsMegaMenuOpen(false)}
-                            className="p-2 rounded-2xl text-xs font-medium text-stone-700 hover:bg-orange-50/70 hover:text-[#231812] transition-colors flex items-center gap-3 group"
-                          >
-                            <img
-                              src={getCategoryThumbnail(cat.slug, cat.name)}
-                              alt={displayName}
-                              className="w-12 h-12 rounded-lg object-cover shrink-0 border border-black/5 group-hover:scale-105 transition-transform duration-300 bg-stone-100"
-                            />
-                            <div className="min-w-0">
-                              <span className="block font-semibold text-[#231812] group-hover:text-[#F37021] transition-colors line-clamp-2 leading-snug">
-                                {displayName}
-                              </span>
-                            </div>
-                          </Link>
-                        );
-                      })}
-                    </div>
-
-                    {/* Bottom Mega-menu Action */}
-                    <div className="mt-4 pt-3.5 border-t border-stone-100 bg-orange-50/60 -mx-5 -mb-5 p-4 rounded-b-3xl flex items-center justify-between text-xs">
-                      <div>
-                        <strong className="text-[#231812] block">{t.header.megaB2bTitle}</strong>
-                        <span className="text-[11px] text-stone-500">{t.header.megaB2bSubtitle}</span>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {categories.map((cat) => {
+                          const displayName = getLocalizedCategoryName(cat, locale);
+                          return (
+                            <Link
+                              key={cat.id}
+                              href={`/products?categorySlug=${cat.slug}`}
+                              onClick={() => setIsMegaMenuOpen(false)}
+                              className="p-2 rounded-2xl text-xs font-medium text-stone-700 hover:bg-orange-50/70 hover:text-[#231812] transition-colors flex items-center gap-3 group"
+                            >
+                              <img
+                                src={getCategoryThumbnail(cat.slug, cat.name)}
+                                alt={displayName}
+                                className="w-12 h-12 rounded-lg object-cover shrink-0 border border-black/5 group-hover:scale-105 transition-transform duration-300 bg-stone-100"
+                              />
+                              <div className="min-w-0">
+                                <span className="block font-semibold text-[#231812] group-hover:text-[#F37021] transition-colors line-clamp-2 leading-snug">
+                                  {displayName}
+                                </span>
+                              </div>
+                            </Link>
+                          );
+                        })}
                       </div>
-                      <Link
-                        href="/b2b"
-                        onClick={() => setIsMegaMenuOpen(false)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#231812] text-white font-bold text-xs hover:bg-[#F37021] transition-colors"
-                      >
-                        {t.header.exploreB2b}
-                      </Link>
+
+                      {/* Bottom Mega-menu Action */}
+                      <div className="mt-4 pt-3.5 border-t border-stone-100 bg-orange-50/60 -mx-5 -mb-5 p-4 rounded-b-3xl flex items-center justify-between text-xs">
+                        <div>
+                          <strong className="text-[#231812] block">{t.header.megaB2bTitle}</strong>
+                          <span className="text-[11px] text-stone-500">{t.header.megaB2bSubtitle}</span>
+                        </div>
+                        <Link
+                          href="/b2b"
+                          onClick={() => setIsMegaMenuOpen(false)}
+                          className="px-3.5 py-1.5 rounded-xl bg-[#231812] text-white font-bold text-xs hover:bg-[#F37021] transition-colors"
+                        >
+                          {t.header.exploreB2b}
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -470,6 +563,27 @@ export function Header() {
                   {t.common.eCatalogue}
                 </a>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  openLocationModal();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-orange-200/80 text-xs font-bold text-[#231812] cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-4 h-4 text-[#F37021] shrink-0" />
+                  <span className="truncate">
+                    {mounted && selectedBranch
+                      ? getLocalizedBranchName(selectedBranch, locale)
+                      : t.location.selectBranchBtn}
+                  </span>
+                </span>
+                <span className="text-[11px] text-[#F37021] shrink-0">
+                  {t.location.changeBranchBtn}
+                </span>
+              </button>
 
               <div className="space-y-1 text-sm font-bold text-[#231812]">
                 <Link

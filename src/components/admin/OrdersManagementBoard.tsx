@@ -5,6 +5,8 @@ import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ClipboardList,
   RefreshCw,
@@ -24,9 +26,13 @@ import {
   Truck,
   ChefHat,
   PackageCheck,
+  Boxes,
+  Mail,
 } from 'lucide-react';
-import { branchesApi, ordersApi } from '@/services';
+import { branchesApi, inventoryApi, ordersApi } from '@/services';
+import { useAuthStore } from '@/stores/auth.store';
 import { Branch, Order, OrderStatus } from '@/types';
+import { sanitizeAvailableQty } from '@/utils/stock';
 import { formatVND } from '@/components/storefront/ProductCard';
 import {
   BranchSelect,
@@ -71,7 +77,11 @@ export default function OrdersManagementBoard({
   branchName,
 }: OrdersManagementBoardProps) {
   const queryClient = useQueryClient();
+  const { user } = useAuthStore();
   const { t, locale } = useTranslation();
+
+  const isManagerRole = mode === 'MANAGER' || user?.role === 'BRANCH_MANAGER';
+  const managerBranchId = user?.branchId || undefined;
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
@@ -94,27 +104,67 @@ export default function OrdersManagementBoard({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Fetch 5 branches for branch assignment & filter
+  // Fetch branches for branch assignment, branch badge & filter
   const { data: branches = [] } = useQuery<Branch[]>({
     queryKey: ['branches', locale],
     queryFn: () => branchesApi.getBranches(locale),
   });
 
-  // Fetch orders with 15s automatic polling
+  const matchedManagerBranch = managerBranchId
+    ? branches.find((b) => b.id === managerBranchId)
+    : undefined;
+  const resolvedBranchName =
+    branchName ||
+    (user?.branch ? getLocalizedBranchName(user.branch, locale) : null) ||
+    (matchedManagerBranch ? getLocalizedBranchName(matchedManagerBranch, locale) : null);
+
+  // Fetch orders with 15s automatic polling (branch-scoped for BRANCH_MANAGER)
+  const effectiveQueryBranchId = isManagerRole
+    ? managerBranchId
+    : selectedBranchId || undefined;
+
   const {
-    data: orders = [],
+    data: rawOrders = [],
     isLoading,
     isError,
     isFetching,
     refetch,
   } = useQuery<Order[]>({
-    queryKey: ['portal-orders', mode, selectedBranchId],
+    queryKey: ['portal-orders', isManagerRole ? 'MANAGER' : 'ADMIN', effectiveQueryBranchId || 'ALL'],
     queryFn: () =>
       ordersApi.getAll({
-        branchId: mode === 'ADMIN' && selectedBranchId ? selectedBranchId : undefined,
+        branchId: effectiveQueryBranchId,
       }),
     refetchInterval: 15000,
   });
+
+  useRealtimeEvent(
+    [
+      REALTIME_EVENTS.ORDER_CREATED,
+      REALTIME_EVENTS.ORDER_UPDATED,
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
+    (_payload, eventName) => {
+      queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['order-drawer-branch-stock'] });
+      if (eventName === REALTIME_EVENTS.BRANCH_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['branches'] });
+      }
+      if (eventName === REALTIME_EVENTS.ORDER_CREATED) {
+        toast.info(t.realtime.newOrderToast);
+      }
+    }
+  );
+
+  const orders = useMemo(() => {
+    if (isManagerRole && managerBranchId) {
+      return rawOrders.filter(
+        (o) => !o.branchId || o.branchId === managerBranchId || o.branch?.id === managerBranchId
+      );
+    }
+    return rawOrders;
+  }, [rawOrders, isManagerRole, managerBranchId]);
 
   // Detect newly arrived PENDING orders on polling
   useEffect(() => {
@@ -144,6 +194,28 @@ export default function OrdersManagementBoard({
     [orders, rawSelectedOrder]
   );
 
+  // Fallback live stock lookup for selected order's branch when item.currentBranchRemainingQty is not returned
+  const selectedOrderBranchId =
+    selectedOrder?.branchId || selectedOrder?.branch?.id || managerBranchId || null;
+
+  const { data: selectedBranchAvailability = [] } = useQuery({
+    queryKey: ['order-drawer-branch-stock', selectedOrderBranchId, locale],
+    queryFn: () => inventoryApi.getBranchAvailability(selectedOrderBranchId!, locale),
+    enabled: Boolean(selectedOrder && selectedOrderBranchId),
+    staleTime: 15 * 1000,
+  });
+
+  const selectedBranchStockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of selectedBranchAvailability) {
+      map.set(
+        entry.productId,
+        sanitizeAvailableQty(entry.availableQty ?? entry.totalAvailable ?? 0)
+      );
+    }
+    return map;
+  }, [selectedBranchAvailability]);
+
   const updateStatusMutation = useMutation({
     mutationFn: ({ orderId, status }: { orderId: string; status: OrderStatus }) =>
       ordersApi.updateStatus(orderId, status),
@@ -155,6 +227,8 @@ export default function OrdersManagementBoard({
       queryClient.invalidateQueries({ queryKey: ['portal-shell-orders'] });
       queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['order-drawer-branch-stock'] });
+      queryClient.invalidateQueries({ queryKey: ['product-branch-availability'] });
       toast.success(
         locale === 'en'
           ? `Order ${updated.orderCode} → ${updated.status}`
@@ -317,31 +391,41 @@ export default function OrdersManagementBoard({
   return (
     <div className="space-y-6">
       <PortalPageHeader
-        badge={mode === 'ADMIN' ? 'HQ Order Center' : 'Branch Fulfillment'}
+        badge={!isManagerRole ? 'HQ Order Center' : 'Branch Fulfillment'}
         badgeExtra={
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
-          </span>
+          <>
+            {isManagerRole && resolvedBranchName && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
+                <Store className="w-3 h-3 text-[#F37021]" />
+                <span>
+                  {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
+                </span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
+            </span>
+          </>
         }
         title={
-          mode === 'ADMIN'
+          !isManagerRole
             ? locale === 'en'
               ? 'All-Branch Order Management'
               : 'Quản Lý Đơn Hàng Toàn Hệ Thống'
             : locale === 'en'
-            ? `Branch Orders${branchName ? ` — ${branchName}` : ''}`
-            : `Đơn Hàng Chi Nhánh${branchName ? ` — ${branchName}` : ''}`
+            ? `Branch Orders${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
+            : `Đơn Hàng Chi Nhánh${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
         }
         description={
           locale === 'en'
-            ? '1-click status transitions, branch dispatching, FEFO batch inspection, and printable packing slips.'
-            : 'Duyệt đơn 1-click, điều phối chi nhánh, kiểm tra lô bánh FEFO xuất kho và in phiếu soạn bánh.'
+            ? '1-click status transitions, branch dispatching, FEFO batch inspection, and live remaining branch stock.'
+            : 'Duyệt đơn 1-click, điều phối chi nhánh, kiểm tra lô bánh FEFO xuất kho và theo dõi tồn còn lại tại chi nhánh.'
         }
         icon={<ClipboardList className="w-6 h-6" />}
         rightSlot={
           <>
-            {mode === 'ADMIN' && (
+            {!isManagerRole && (
               <BranchSelect
                 className="w-60"
                 triggerClassName="bg-[#F8F7F4]"
@@ -563,7 +647,7 @@ export default function OrdersManagementBoard({
                                 ? getLocalizedBranchName(order.branch, locale)
                                 : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
                             </span>
-                            {mode === 'ADMIN' &&
+                            {!isManagerRole &&
                               (order.status === 'PENDING' || order.status === 'PAID') && (
                                 <BranchSelect
                                   className="w-48"
@@ -586,23 +670,42 @@ export default function OrdersManagementBoard({
                         )}
                       </td>
 
-                      <td className="px-4 py-4 max-w-xs">
-                        <div className="space-y-1">
-                          {(order.items ?? []).slice(0, 2).map((item) => (
-                            <div key={item.id} className="text-xs flex items-center gap-1.5">
-                              <span className="font-bold text-[#231812] truncate">
-                                {item.quantity}x{' '}
-                                {item.product
-                                  ? getLocalizedProductName(item.product, locale)
-                                  : item.productId}
-                              </span>
-                              {item.batch?.batchCode && (
-                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-orange-50 text-[#F37021] border border-orange-200 shrink-0">
-                                  {item.batch.batchCode}
+                      <td className="px-4 py-4 max-w-sm">
+                        <div className="space-y-1.5">
+                          {(order.items ?? []).slice(0, 2).map((item) => {
+                            const remaining = item.currentBranchRemainingQty;
+                            return (
+                              <div key={item.id} className="text-xs flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-[#231812] truncate">
+                                  {item.quantity}x{' '}
+                                  {item.product
+                                    ? getLocalizedProductName(item.product, locale)
+                                    : item.productId}
                                 </span>
-                              )}
-                            </div>
-                          ))}
+                                {item.batch?.batchCode && (
+                                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-orange-50 text-[#F37021] border border-orange-200 shrink-0">
+                                    {item.batch.batchCode}
+                                  </span>
+                                )}
+                                {typeof remaining === 'number' && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 tabular-nums ${
+                                      remaining <= 0
+                                        ? 'bg-red-50 text-red-700 border-red-200'
+                                        : remaining <= 5
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    }`}
+                                  >
+                                    <Boxes className="w-2.5 h-2.5" />
+                                    {remaining <= 0
+                                      ? t.portalFlow.outOfStockShort
+                                      : `${t.portalFlow.remainingShortPrefix} ${remaining}`}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
                           {(order.items ?? []).length > 2 && (
                             <span className="text-[11px] text-stone-400">
                               +{(order.items ?? []).length - 2}{' '}
@@ -823,6 +926,12 @@ export default function OrdersManagementBoard({
                     <Phone className="w-3.5 h-3.5 text-stone-400" />
                     {selectedOrder.shippingAddress?.phone}
                   </p>
+                  {(selectedOrder.customerEmail || selectedOrder.user?.email) && (
+                    <p className="text-stone-600 flex items-center gap-1.5 break-all">
+                      <Mail className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      <span>{selectedOrder.customerEmail || selectedOrder.user?.email}</span>
+                    </p>
+                  )}
                   <p className="text-stone-600 flex items-start gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
                     <span>{selectedOrder.shippingAddress?.address}</span>
@@ -839,26 +948,28 @@ export default function OrdersManagementBoard({
                         <Store className="w-3 h-3 text-amber-600" />
                         {locale === 'en' ? 'Unassigned — Select Branch' : 'Chưa điều phối — Chọn chi nhánh'}
                       </span>
-                      <BranchSelect
-                        triggerClassName="h-9 border-amber-300"
-                        ariaLabel="Assign branch in drawer"
-                        disabled={updatingOrderId === selectedOrder.id}
-                        value=""
-                        placeholder={
-                          locale === 'en'
-                            ? '-- Select fulfilling branch --'
-                            : '-- Chọn chi nhánh xử lý --'
-                        }
-                        onValueChange={(val) => {
-                          if (val) {
-                            assignBranchMutation.mutate({
-                              orderId: selectedOrder.id,
-                              branchId: val,
-                            });
+                      {!isManagerRole && (
+                        <BranchSelect
+                          triggerClassName="h-9 border-amber-300"
+                          ariaLabel="Assign branch in drawer"
+                          disabled={updatingOrderId === selectedOrder.id}
+                          value=""
+                          placeholder={
+                            locale === 'en'
+                              ? '-- Select fulfilling branch --'
+                              : '-- Chọn chi nhánh xử lý --'
                           }
-                        }}
-                        branches={branches}
-                      />
+                          onValueChange={(val) => {
+                            if (val) {
+                              assignBranchMutation.mutate({
+                                orderId: selectedOrder.id,
+                                branchId: val,
+                              });
+                            }
+                          }}
+                          branches={branches}
+                        />
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-1">
@@ -869,23 +980,24 @@ export default function OrdersManagementBoard({
                           : branches.find((b) => b.id === selectedOrder.branchId)?.name ||
                             'Cobi Bread'}
                       </p>
-                      {(selectedOrder.status === 'PENDING' || selectedOrder.status === 'PAID') && (
-                        <BranchSelect
-                          triggerClassName="h-9 text-[11px]"
-                          ariaLabel="Change branch in drawer"
-                          disabled={updatingOrderId === selectedOrder.id}
-                          value={selectedOrder.branchId || selectedOrder.branch?.id || ''}
-                          onValueChange={(val) => {
-                            if (val && val !== selectedOrder.branchId) {
-                              assignBranchMutation.mutate({
-                                orderId: selectedOrder.id,
-                                branchId: val,
-                              });
-                            }
-                          }}
-                          branches={branches}
-                        />
-                      )}
+                      {!isManagerRole &&
+                        (selectedOrder.status === 'PENDING' || selectedOrder.status === 'PAID') && (
+                          <BranchSelect
+                            triggerClassName="h-9 text-[11px]"
+                            ariaLabel="Change branch in drawer"
+                            disabled={updatingOrderId === selectedOrder.id}
+                            value={selectedOrder.branchId || selectedOrder.branch?.id || ''}
+                            onValueChange={(val) => {
+                              if (val && val !== selectedOrder.branchId) {
+                                assignBranchMutation.mutate({
+                                  orderId: selectedOrder.id,
+                                  branchId: val,
+                                });
+                              }
+                            }}
+                            branches={branches}
+                          />
+                        )}
                     </div>
                   )}
                   <p className="text-stone-700 flex items-center gap-1.5">
@@ -910,44 +1022,69 @@ export default function OrdersManagementBoard({
                 </div>
               )}
 
-              {/* Packing Items List */}
+              {/* Packing Items List with live currentBranchRemainingQty */}
               <div className="space-y-2.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
                   {locale === 'en'
-                    ? 'Packing List & Assigned FEFO Batches'
-                    : 'Danh Sách Bánh & Lô FEFO Xuất Kho'}
+                    ? 'Packing List, FEFO Batches & Branch Remaining Stock'
+                    : 'Danh Sách Bánh, Lô FEFO & Tồn Còn Lại Tại Chi Nhánh'}
                 </span>
                 <div className="border border-stone-200 rounded-2xl divide-y divide-stone-100 overflow-hidden">
-                  {(selectedOrder.items ?? []).map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3.5 flex items-center justify-between gap-3 bg-white"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#231812]">
-                          {item.product
-                            ? getLocalizedProductName(item.product, locale)
-                            : item.productId}
-                        </p>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="text-stone-500">
-                            {locale === 'en' ? 'Qty:' : 'SL:'}{' '}
-                            <strong className="text-[#231812]">x{item.quantity}</strong> •{' '}
-                            {formatVND(item.unitPrice)}
-                          </span>
-                          {item.batch && (
-                            <span className="px-2 py-0.5 rounded bg-orange-50 text-[#F37021] border border-orange-200 font-mono text-[10px] font-bold">
-                              FEFO: {item.batch.batchCode} (EXP:{' '}
-                              {new Date(item.batch.expiresAt).toLocaleDateString('vi-VN')})
+                  {(selectedOrder.items ?? []).map((item) => {
+                    const remainingQty =
+                      typeof item.currentBranchRemainingQty === 'number'
+                        ? item.currentBranchRemainingQty
+                        : selectedBranchStockMap.has(item.productId)
+                        ? selectedBranchStockMap.get(item.productId)!
+                        : null;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3.5 flex items-center justify-between gap-3 bg-white"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#231812]">
+                            {item.product
+                              ? getLocalizedProductName(item.product, locale)
+                              : item.productId}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span className="text-stone-500">
+                              {locale === 'en' ? 'Qty:' : 'SL:'}{' '}
+                              <strong className="text-[#231812]">x{item.quantity}</strong> •{' '}
+                              {formatVND(item.unitPrice)}
                             </span>
-                          )}
+                            {item.batch && (
+                              <span className="px-2 py-0.5 rounded bg-orange-50 text-[#F37021] border border-orange-200 font-mono text-[10px] font-bold">
+                                FEFO: {item.batch.batchCode} (EXP:{' '}
+                                {new Date(item.batch.expiresAt).toLocaleDateString('vi-VN')})
+                              </span>
+                            )}
+                            {remainingQty !== null && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${
+                                  remainingQty <= 0
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : remainingQty <= 5
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                <Boxes className="w-3 h-3" />
+                                <span>
+                                  {t.portalFlow.remainingAtBranchLabel} {remainingQty}
+                                </span>
+                              </span>
+                            )}
+                          </div>
                         </div>
+                        <span className="font-bold text-[#231812] tabular-nums shrink-0">
+                          {formatVND(item.unitPrice * item.quantity)}
+                        </span>
                       </div>
-                      <span className="font-bold text-[#231812] tabular-nums shrink-0">
-                        {formatVND(item.unitPrice * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>

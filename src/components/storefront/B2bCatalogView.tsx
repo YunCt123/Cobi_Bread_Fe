@@ -2,7 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ArrowRight,
   Clock,
@@ -47,6 +49,7 @@ function buildQuoteHref(categoryName: string): string {
 
 export function B2bCatalogView() {
   const { t, locale } = useTranslation();
+  const queryClient = useQueryClient();
   const [manualCategoryId, setManualCategoryId] = useState<string | null>(null);
 
   const { data: categories = [], isLoading: isLoadingCategories } = useQuery<Category[]>({
@@ -58,6 +61,14 @@ export function B2bCatalogView() {
     queryKey: ['b2b-catalog-products', locale],
     queryFn: () => productsApi.getAll({ limit: 100, lang: locale }),
   });
+
+  useRealtimeEvent(
+    [REALTIME_EVENTS.PRODUCT_UPDATED, REALTIME_EVENTS.CATEGORY_UPDATED],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['b2b-catalog-categories'] });
+      queryClient.invalidateQueries({ queryKey: ['b2b-catalog-products'] });
+    }
+  );
 
   const allProducts = useMemo(() => {
     return (productData?.data || []).filter((p) => p.isActive !== false);
