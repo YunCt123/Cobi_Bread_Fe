@@ -55,6 +55,19 @@ import {
   getLocalizedBranchAddress,
 } from '@/i18n';
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
   const {
@@ -371,6 +384,7 @@ export default function CheckoutPage() {
 
   if (createdOrder) {
     const transferMemo = `COBI ${createdOrder.orderCode}`;
+    const createdBreakdown = getOrderBreakdown(createdOrder);
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6 py-16">
         <div className="bg-white rounded-3xl p-8 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
@@ -421,6 +435,32 @@ export default function CheckoutPage() {
               <span className="text-stone-500">{t.checkoutPage.paymentSelectedLabel}</span>
               <span className="font-bold font-mono">{createdOrder.paymentMethod}</span>
             </div>
+            <div className="flex justify-between">
+              <span className="text-stone-500">{t.checkoutPage.subtotalBread}</span>
+              <span className="font-bold">
+                {formatVND(createdBreakdown.itemsSubtotal, locale)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-stone-500">{t.checkoutPage.shippingFee}</span>
+              <span className="font-bold">
+                {createdBreakdown.shippingFee > 0
+                  ? formatVND(createdBreakdown.shippingFee, locale)
+                  : locale === 'en'
+                  ? 'Free (Pickup)'
+                  : 'Miễn phí (Nhận tại cửa hàng)'}
+              </span>
+            </div>
+            {createdBreakdown.discount > 0 && (
+              <div className="flex justify-between">
+                <span className="text-stone-500">
+                  {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                </span>
+                <span className="font-bold text-emerald-600">
+                  -{formatVND(createdBreakdown.discount, locale)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between pt-2 border-t border-stone-200">
               <span className="text-stone-500 font-bold">{t.checkoutPage.totalLabel}</span>
               <span className="font-black text-[#F37021] text-sm">
