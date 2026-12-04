@@ -60,6 +60,7 @@ export interface Order {
   paymentStatus: PaymentStatus;
   deliveryType: DeliveryType;
   totalAmount: number;
+  discountAmount?: number;
   shippingAddress: ShippingAddress;
   note?: string | null;
   createdAt: string;

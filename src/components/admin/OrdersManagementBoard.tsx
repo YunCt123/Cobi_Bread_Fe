@@ -72,6 +72,19 @@ const TIMELINE_STEPS: OrderStatus[] = [
   'DELIVERED',
 ];
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export default function OrdersManagementBoard({
   mode,
   branchName,
@@ -193,6 +206,8 @@ export default function OrdersManagementBoard({
         : null,
     [orders, rawSelectedOrder]
   );
+
+  const selectedBreakdown = selectedOrder ? getOrderBreakdown(selectedOrder) : null;
 
   // Fallback live stock lookup for selected order's branch when item.currentBranchRemainingQty is not returned
   const selectedOrderBranchId =
@@ -1091,6 +1106,40 @@ export default function OrdersManagementBoard({
 
             {/* Drawer Footer: Total & Quick Status Switch */}
             <div className="p-5 border-t border-stone-200 bg-[#F8F7F4] space-y-3">
+              {selectedBreakdown && (
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {locale === 'en' ? 'Items subtotal' : 'Tạm tính bánh'}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {formatVND(selectedBreakdown.itemsSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {locale === 'en' ? 'Shipping fee' : 'Phí giao hàng'}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {selectedBreakdown.shippingFee > 0
+                        ? formatVND(selectedBreakdown.shippingFee)
+                        : locale === 'en'
+                        ? 'Free (Pickup)'
+                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                    </span>
+                  </div>
+                  {selectedBreakdown.discount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500 font-semibold">
+                        {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                      </span>
+                      <span className="font-bold text-emerald-600 tabular-nums">
+                        -{formatVND(selectedBreakdown.discount)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-stone-600">
                   {locale === 'en' ? 'Grand Total' : 'Tổng thanh toán'}

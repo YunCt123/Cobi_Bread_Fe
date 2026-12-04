@@ -49,6 +49,19 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   CANCELLED: 'bg-red-50 text-red-700 border-red-200',
 };
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export function AccountOrdersView() {
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
@@ -210,6 +223,7 @@ export function AccountOrdersView() {
               STATUS_BADGE_CLASSES[order.status] ||
               'bg-stone-100 text-stone-700 border-stone-200';
             const statusLabel = t.ordersPage.statuses[order.status] || order.status;
+            const breakdown = getOrderBreakdown(order);
 
             return (
               <div
@@ -331,6 +345,40 @@ export function AccountOrdersView() {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Payment Breakdown */}
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {t.checkoutPage.subtotalBread}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {formatCurrencyVND(breakdown.itemsSubtotal, locale)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {t.checkoutPage.shippingFee}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {breakdown.shippingFee > 0
+                        ? formatCurrencyVND(breakdown.shippingFee, locale)
+                        : locale === 'en'
+                        ? 'Free (Pickup)'
+                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                    </span>
+                  </div>
+                  {breakdown.discount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500 font-semibold">
+                        {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                      </span>
+                      <span className="font-bold text-emerald-600 tabular-nums">
+                        -{formatCurrencyVND(breakdown.discount, locale)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Footer Total + Reorder + Cancel Action */}
