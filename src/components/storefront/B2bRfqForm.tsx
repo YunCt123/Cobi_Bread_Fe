@@ -336,8 +336,8 @@ function B2bRfqFormInner() {
           </div>
 
           {/* Right Form / Confirmation Card */}
-          <div className="lg:col-span-7">
-            <div className="rounded-[28px] bg-white border border-[#EFE4D8] shadow-[0_24px_60px_-24px_rgba(35,24,18,0.14)] p-6 sm:p-8 lg:p-10">
+          <div className="lg:col-span-7 min-w-0">
+            <div className="rounded-[28px] bg-white border border-[#EFE4D8] shadow-[0_24px_60px_-24px_rgba(35,24,18,0.14)] p-4 sm:p-8 lg:p-10">
               {submittedRfq ? (
                 <div className="py-4 space-y-6 text-center">
                   <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
@@ -638,7 +638,7 @@ function B2bRfqFormInner() {
                                     key={preset}
                                     type="button"
                                     onClick={() => field.onChange(preset)}
-                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                                    className={`min-h-[36px] px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                                       isActive
                                         ? 'bg-[#231812] text-white border-[#231812]'
                                         : 'bg-[#FAF5EE] text-[#5C493E] border-[#EFE4D8] hover:border-[#F37021]/50 hover:text-[#F37021]'
@@ -691,14 +691,14 @@ function B2bRfqFormInner() {
                               type="button"
                               onClick={() => handleToggleCategory(categoryName)}
                               aria-pressed={active}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer max-w-full ${
                                 active
                                   ? 'bg-[#F37021] text-white border-[#F37021] shadow-xs'
                                   : 'bg-white text-[#4A3B32] border-[#E5D5C5] hover:border-[#F37021]/60 hover:text-[#F37021]'
                               }`}
                             >
-                              {active ? <Check className="w-3.5 h-3.5" /> : null}
-                              <span>{categoryName}</span>
+                              {active ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}
+                              <span className="truncate">{categoryName}</span>
                             </button>
                           );
                         })

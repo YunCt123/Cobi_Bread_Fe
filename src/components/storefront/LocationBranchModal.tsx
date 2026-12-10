@@ -215,9 +215,9 @@ export function LocationBranchModal() {
         }
       }}
     >
-      <DialogContent className="max-w-2xl p-0 overflow-hidden bg-white">
-        <div className="p-5 sm:p-6 border-b border-stone-200 bg-[#FAF7F2]">
-          <DialogHeader className="text-left space-y-1.5 pr-6">
+      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-2xl p-0 overflow-hidden bg-white max-h-[90dvh] flex flex-col">
+        <div className="p-4 sm:p-6 border-b border-stone-200 bg-[#FAF7F2] shrink-0">
+          <DialogHeader className="text-left space-y-1.5 pr-8">
             <DialogTitle className="font-display text-lg sm:text-xl font-bold text-[#231812] flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-orange-100 text-[#F37021] flex items-center justify-center shrink-0">
                 <MapPin className="w-4 h-4" />
@@ -234,7 +234,7 @@ export function LocationBranchModal() {
               type="button"
               disabled={isLocating}
               onClick={handleDetectLocation}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
             >
               {isLocating ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -257,7 +257,7 @@ export function LocationBranchModal() {
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5 max-h-[68vh] overflow-y-auto">
+        <div className="p-4 sm:p-6 space-y-5 flex-1 overflow-y-auto">
           {/* Dynamic Region Pills */}
           <div className="space-y-2">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 block">
@@ -267,7 +267,7 @@ export function LocationBranchModal() {
               <button
                 type="button"
                 onClick={() => setManualRegion('ALL')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
                   activeRegion === 'ALL'
                     ? 'bg-[#F37021] text-white border-[#F37021] shadow-2xs'
                     : 'bg-[#FAF7F2] text-stone-700 border-stone-200 hover:border-[#F37021]'
@@ -284,7 +284,7 @@ export function LocationBranchModal() {
                     key={reg.region}
                     type="button"
                     onClick={() => setManualRegion(reg.region)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[#F37021] text-white border-[#F37021] shadow-2xs'
                         : 'bg-[#FAF7F2] text-stone-700 border-stone-200 hover:border-[#F37021]'

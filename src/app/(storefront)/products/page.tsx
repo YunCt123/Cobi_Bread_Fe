@@ -13,6 +13,7 @@ import {
   Sun,
   Briefcase,
   ChevronRight,
+  ChevronDown,
   SlidersHorizontal,
   MapPin,
   Store,
@@ -53,6 +54,7 @@ function ProductsContent() {
     base: searchParam,
     value: searchParam,
   });
+  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const localSearch = searchDraft.base === searchParam ? searchDraft.value : searchParam;
   const setLocalSearch = (val: string) =>
     setSearchDraft({ base: searchParam, value: val });
@@ -255,34 +257,46 @@ function ProductsContent() {
           <button
             type="button"
             onClick={openLocationModal}
-            className="px-3.5 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
           >
             {activeBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
           </button>
         </div>
 
         {/* Main Grid: Filters Sidebar + Catalog */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          {/* LEFT SIDEBAR: Filters */}
-          <aside className="lg:col-span-1 space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-5 shadow-xs space-y-6 sticky top-24">
-              <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-                <h3 className="text-sm font-bold text-[#231812] flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#F37021]" />
-                  <span>{t.productsPage.filterTitle}</span>
-                </h3>
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 lg:gap-8">
+          {/* LEFT SIDEBAR: Filters (Collapsible on mobile so products stay visible) */}
+          <aside className="lg:col-span-1 space-y-4 min-w-0">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-5 shadow-xs space-y-5 lg:sticky lg:top-24">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileFiltersOpen((prev) => !prev)}
+                  aria-expanded={isMobileFiltersOpen}
+                  className="lg:pointer-events-none flex items-center justify-between flex-1 min-h-[36px] text-sm font-bold text-[#231812] cursor-pointer lg:cursor-default"
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-[#F37021]" />
+                    <span>{t.productsPage.filterTitle}</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-stone-400 transition-transform lg:hidden ${
+                      isMobileFiltersOpen ? 'rotate-180 text-[#F37021]' : ''
+                    }`}
+                  />
+                </button>
                 {hasAnyFilter && (
                   <button
                     type="button"
                     onClick={clearAllFilters}
-                    className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                    className="min-h-[36px] px-2 text-[11px] font-bold text-red-600 hover:underline cursor-pointer shrink-0"
                   >
                     {t.productsPage.clearAll}
                   </button>
                 )}
               </div>
 
-              {/* Search by Name / SKU */}
+              {/* Search by Name / SKU (always accessible) */}
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-stone-500">
                   {t.productsPage.searchLabel}
@@ -293,114 +307,129 @@ function ProductsContent() {
                     value={localSearch}
                     onChange={(e) => setLocalSearch(e.target.value)}
                     placeholder={t.productsPage.searchInputPlaceholder}
-                    className="w-full pl-3 pr-9 py-2 rounded-xl border border-stone-200 bg-[#FAF7F2] text-xs focus:outline-none focus:border-[#F37021]"
+                    className="w-full min-h-[42px] pl-3.5 pr-11 py-2 rounded-xl border border-stone-200 bg-[#FAF7F2] text-sm sm:text-xs focus:outline-none focus:border-[#F37021]"
                   />
                   <button
                     type="submit"
                     aria-label={t.common.searchBtn}
-                    className="absolute right-2.5 top-2 text-stone-400 hover:text-[#F37021] cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-stone-500 hover:text-[#F37021] cursor-pointer"
                   >
                     <Search className="w-4 h-4" />
                   </button>
                 </form>
               </div>
 
-              {/* Category Filter */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
-                  {t.productsPage.categoryLabel}
-                </label>
-                <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
-                  <button
-                    type="button"
-                    onClick={() => updateFilters({ categorySlug: null })}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
-                      !categorySlugParam
-                        ? 'bg-[#231812] text-white font-bold'
-                        : 'text-stone-700 hover:bg-orange-50'
-                    }`}
-                  >
-                    {t.common.allCategories}
-                  </button>
-                  {categories.map((cat) => (
+              {/* Collapsible Filter Groups on Mobile, Always Open on Desktop */}
+              <div className={`${isMobileFiltersOpen ? 'block' : 'hidden'} lg:block space-y-6`}>
+                {/* Category Filter */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
+                    {t.productsPage.categoryLabel}
+                  </label>
+                  <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
                     <button
-                      key={cat.id}
                       type="button"
-                      onClick={() => updateFilters({ categorySlug: cat.slug })}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-between ${
-                        categorySlugParam === cat.slug
-                          ? 'bg-[#F37021] text-white font-bold shadow-xs'
+                      onClick={() => {
+                        updateFilters({ categorySlug: null });
+                        setIsMobileFiltersOpen(false);
+                      }}
+                      className={`w-full min-h-[40px] text-left px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                        !categorySlugParam
+                          ? 'bg-[#231812] text-white font-bold'
                           : 'text-stone-700 hover:bg-orange-50'
                       }`}
                     >
-                      <span className="truncate">
-                        {getLocalizedCategoryName(cat, locale)}
-                      </span>
+                      {t.common.allCategories}
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Storage Condition Filter */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
-                  {t.productsPage.storageLabel}
-                </label>
-                <div className="space-y-1.5">
-                  {storageFilterOptions.map((item) => (
-                    <button
-                      key={item.value || 'ALL'}
-                      type="button"
-                      onClick={() => updateFilters({ storageType: item.value || null })}
-                      className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
-                        storageTypeParam === item.value
-                          ? 'bg-[#231812] text-white font-bold'
-                          : 'bg-[#FAF7F2] text-stone-700 hover:bg-stone-200/60'
-                      }`}
-                    >
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* B2B Filter */}
-              <div className="pt-2 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => updateFilters({ isB2b: isB2bParam ? null : 'true' })}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    isB2bParam
-                      ? 'bg-blue-50 border-blue-300 text-blue-900 shadow-xs'
-                      : 'bg-white border-stone-200 text-stone-700 hover:border-blue-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Briefcase
-                      className={`w-4 h-4 ${isB2bParam ? 'text-blue-700' : 'text-stone-400'}`}
-                    />
-                    <div className="text-left">
-                      <span className="block">{t.productsPage.b2bLabel}</span>
-                      <span className="text-[10px] font-normal text-stone-500">
-                        {t.productsPage.b2bSub}
-                      </span>
-                    </div>
+                    {categories.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          updateFilters({ categorySlug: cat.slug });
+                          setIsMobileFiltersOpen(false);
+                        }}
+                        className={`w-full min-h-[40px] text-left px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-between ${
+                          categorySlugParam === cat.slug
+                            ? 'bg-[#F37021] text-white font-bold shadow-xs'
+                            : 'text-stone-700 hover:bg-orange-50'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {getLocalizedCategoryName(cat, locale)}
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                  <div
-                    className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                      isB2bParam ? 'border-blue-700 bg-blue-700' : 'border-stone-300'
+                </div>
+
+                {/* Storage Condition Filter */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
+                    {t.productsPage.storageLabel}
+                  </label>
+                  <div className="space-y-1.5">
+                    {storageFilterOptions.map((item) => (
+                      <button
+                        key={item.value || 'ALL'}
+                        type="button"
+                        onClick={() => {
+                          updateFilters({ storageType: item.value || null });
+                          setIsMobileFiltersOpen(false);
+                        }}
+                        className={`w-full min-h-[40px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                          storageTypeParam === item.value
+                            ? 'bg-[#231812] text-white font-bold'
+                            : 'bg-[#FAF7F2] text-stone-700 hover:bg-stone-200/60'
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* B2B Filter */}
+                <div className="pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateFilters({ isB2b: isB2bParam ? null : 'true' });
+                      setIsMobileFiltersOpen(false);
+                    }}
+                    className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      isB2bParam
+                        ? 'bg-blue-50 border-blue-300 text-blue-900 shadow-xs'
+                        : 'bg-white border-stone-200 text-stone-700 hover:border-blue-300'
                     }`}
                   >
-                    {isB2bParam && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                  </div>
-                </button>
+                    <div className="flex items-center gap-2">
+                      <Briefcase
+                        className={`w-4 h-4 shrink-0 ${isB2bParam ? 'text-blue-700' : 'text-stone-400'}`}
+                      />
+                      <div className="text-left">
+                        <span className="block">{t.productsPage.b2bLabel}</span>
+                        <span className="text-[10px] font-normal text-stone-500">
+                          {t.productsPage.b2bSub}
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                        isB2bParam ? 'border-blue-700 bg-blue-700' : 'border-stone-300'
+                      }`}
+                    >
+                      {isB2bParam && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    </div>
+                  </button>
+                </div>
               </div>
             </div>
           </aside>
 
           {/* RIGHT CATALOG GRID */}
-          <div className="lg:col-span-3 space-y-6">
+          <div className="lg:col-span-3 space-y-6 min-w-0">
             {/* Active Filters Chips */}
             {hasAnyFilter && (
               <div className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl border border-stone-200/80 text-xs">
@@ -513,12 +542,12 @@ function ProductsContent() {
 
             {/* Pagination */}
             {meta && meta.totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2 pt-4">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
                 <button
                   type="button"
                   disabled={meta.page <= 1}
                   onClick={() => updateFilters({ page: String(meta.page - 1) })}
-                  className="px-4 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700 disabled:opacity-40 cursor-pointer hover:bg-orange-50"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700 disabled:opacity-40 cursor-pointer hover:bg-orange-50"
                 >
                   {t.common.previousPage}
                 </button>
@@ -529,7 +558,7 @@ function ProductsContent() {
                   type="button"
                   disabled={meta.page >= meta.totalPages}
                   onClick={() => updateFilters({ page: String(meta.page + 1) })}
-                  className="px-4 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700 disabled:opacity-40 cursor-pointer hover:bg-orange-50"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700 disabled:opacity-40 cursor-pointer hover:bg-orange-50"
                 >
                   {t.common.nextPage}
                 </button>

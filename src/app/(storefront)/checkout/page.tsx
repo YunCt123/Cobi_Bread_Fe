@@ -451,19 +451,19 @@ export default function CheckoutPage() {
                   <strong>{t.checkoutFlow.bankHolderValue}</strong>
                 </p>
               </div>
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2.5">
+                <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase text-stone-400 block">
                     {t.checkoutFlow.bankMemoLabel}
                   </span>
-                  <span className="font-mono font-black text-sm text-[#F37021]">
+                  <span className="font-mono font-black text-sm text-[#F37021] break-all">
                     {transferMemo}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleCopyTransferMemo(transferMemo)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
                 >
                   {copiedBankMemo ? (
                     <Check className="w-3.5 h-3.5 text-emerald-300" />
@@ -503,8 +503,8 @@ export default function CheckoutPage() {
 
   if (mounted && safeItems.length === 0) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center space-y-4 border border-stone-200 shadow-xs">
+      <div className="min-h-[70vh] bg-[#FAF7F2] flex items-center justify-center px-4 py-10 sm:p-6">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-4 border border-stone-200 shadow-xs">
           <div className="w-16 h-16 bg-orange-50 text-[#F37021] rounded-full flex items-center justify-center mx-auto">
             <ShoppingBag className="w-8 h-8" />
           </div>
@@ -514,7 +514,7 @@ export default function CheckoutPage() {
           <p className="text-xs text-stone-500">{t.checkoutPage.emptyDesc}</p>
           <Link
             href="/products"
-            className="inline-block px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
           >
             {t.checkoutPage.viewMenuBtn}
           </Link>
@@ -617,12 +617,12 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
           {/* LEFT: Branch, Customer, Delivery & 2-Method Payment Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-7 space-y-6">
+          <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-7 space-y-6 min-w-0">
             {/* Selected Branch Verification Banner */}
             <div
-              className={`rounded-3xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              className={`rounded-3xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                 activeBranch
                   ? 'bg-white border-stone-200/80 shadow-xs'
                   : 'bg-amber-50 border-amber-300'
@@ -672,7 +672,7 @@ export default function CheckoutPage() {
               <button
                 type="button"
                 onClick={openLocationModal}
-                className="px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
               >
                 {activeBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
               </button>
@@ -736,7 +736,7 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-8 shadow-xs space-y-6">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-8 shadow-xs space-y-6">
               {/* Delivery Types (EXPRESS_NOW / SCHEDULED / PICKUP) */}
               <div className="space-y-3">
                 <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
@@ -1006,8 +1006,8 @@ export default function CheckoutPage() {
           </form>
 
           {/* RIGHT: Order Summary Sticky with Branch Stock Verification */}
-          <div className="lg:col-span-5">
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-7 shadow-xs space-y-5 sticky top-24">
+          <div className="lg:col-span-5 min-w-0">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-7 shadow-xs space-y-5 lg:sticky lg:top-24">
               <div className="flex items-center justify-between border-b border-stone-100 pb-3.5">
                 <h2 className="font-display text-lg font-bold text-[#231812]">
                   {t.checkoutPage.summaryHeading} ({safeItems.length} {t.cart.itemsUnit})
@@ -1089,11 +1089,11 @@ export default function CheckoutPage() {
                                 handleSummaryQtyChange(item.productId, item.quantity - 1)
                               }
                               aria-label="Decrease quantity"
-                              className="p-1 hover:bg-stone-200 text-stone-700 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center hover:bg-stone-200 text-stone-700 cursor-pointer"
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="w-7 text-center font-bold text-[11px] text-[#231812]">
+                            <span className="w-7 text-center font-bold text-xs text-[#231812]">
                               {item.quantity}
                             </span>
                             <button
@@ -1107,9 +1107,9 @@ export default function CheckoutPage() {
                                 handleSummaryQtyChange(item.productId, item.quantity + 1)
                               }
                               aria-label="Increase quantity"
-                              className="p-1 hover:bg-stone-200 disabled:opacity-40 text-stone-700 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center hover:bg-stone-200 disabled:opacity-40 text-stone-700 cursor-pointer"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>

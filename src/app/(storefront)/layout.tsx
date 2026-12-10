@@ -11,12 +11,12 @@ export default function StorefrontLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
+    <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-[#FAF7F2]">
       <TrafficTracker />
       <Header />
       <LocationPromptBanner />
       <LocationBranchModal />
-      <main className="flex-1 flex flex-col">{children}</main>
+      <main className="flex-1 flex flex-col min-w-0">{children}</main>
       <Footer />
     </div>
   );

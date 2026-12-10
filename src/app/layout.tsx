@@ -49,7 +49,13 @@ export default function RootLayout({
         <AppProviders>
           {children}
           <CartDrawer />
-          <Toaster richColors position="bottom-right" closeButton />
+          <Toaster
+            richColors
+            position="top-center"
+            closeButton
+            offset={{ top: 72, left: 12, right: 12 }}
+            mobileOffset={{ top: 68, left: 12, right: 12 }}
+          />
         </AppProviders>
       </body>
     </html>

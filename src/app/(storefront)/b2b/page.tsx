@@ -52,14 +52,14 @@ export default function B2bPage() {
       <B2bSubNav />
 
       {/* B2B Hero Banner */}
-      <section className="bg-[#231812] text-white py-14 sm:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold text-[#F37021]">
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>{t.b2bPage.badge}</span>
+      <section className="bg-[#231812] text-white py-10 sm:py-16 lg:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5 sm:space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold text-[#F37021] max-w-full">
+            <Briefcase className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.b2bPage.badge}</span>
           </div>
 
-          <h1 className="font-display text-3xl sm:text-5xl font-bold max-w-3xl leading-tight">
+          <h1 className="font-display text-2xl sm:text-5xl font-bold max-w-3xl leading-tight">
             {t.b2bPage.heroTitle}
           </h1>
 
@@ -67,20 +67,20 @@ export default function B2bPage() {
             {t.b2bPage.heroDesc}
           </p>
 
-          <div className="flex flex-wrap items-center gap-4 pt-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
             <a
               href="tel:0909459387"
-              className="px-6 py-3.5 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 sm:px-6 py-3 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all inline-flex items-center justify-center gap-2 text-center"
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 shrink-0" />
               <span>{t.b2bPage.callHcm}</span>
             </a>
 
             <a
               href="tel:0982219841"
-              className="px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-sm border border-white/20 transition-all inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 sm:px-6 py-3 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-sm border border-white/20 transition-all inline-flex items-center justify-center gap-2 text-center"
             >
-              <Phone className="w-4 h-4" />
+              <Phone className="w-4 h-4 shrink-0" />
               <span>{t.b2bPage.callHn}</span>
             </a>
 
@@ -88,17 +88,17 @@ export default function B2bPage() {
               href={BRAND_ASSETS.flipbookUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-5 py-3.5 rounded-full bg-white text-[#231812] hover:bg-orange-50 font-bold text-sm transition-all inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 py-3 rounded-full bg-white text-[#231812] hover:bg-orange-50 font-bold text-sm transition-all inline-flex items-center justify-center gap-2 text-center"
             >
               <span>{t.b2bPage.viewCatalogue}</span>
-              <ExternalLink className="w-4 h-4 text-[#F37021]" />
+              <ExternalLink className="w-4 h-4 text-[#F37021] shrink-0" />
             </a>
 
             <a
               href="#rfq-form"
-              className="px-6 py-3.5 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm transition-all inline-flex items-center gap-2 shadow-lg shadow-[#F37021]/25"
+              className="min-h-[44px] px-5 sm:px-6 py-3 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm transition-all inline-flex items-center justify-center gap-2 shadow-lg shadow-[#F37021]/25 text-center"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4 shrink-0" />
               <span>{t.b2bRfq.heroRfqBtn}</span>
             </a>
           </div>
@@ -143,7 +143,7 @@ export default function B2bPage() {
       {/* Total Bakery Solutions Diagram */}
       <section className="py-14 bg-[#FAF7F2] border-b border-stone-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-10 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-8 lg:p-10 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
             <div className="lg:col-span-5 space-y-4">
               <span className="text-xs font-bold uppercase tracking-widest text-[#F37021]">
                 {t.b2bPage.diagramEyebrow}

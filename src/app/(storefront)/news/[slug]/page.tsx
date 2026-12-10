@@ -17,6 +17,7 @@ import {
 import { getLocalizedNewsArticles } from '@/data/cobi-content';
 import ImageLightboxModal, { LightboxItem } from '@/components/common/ImageLightboxModal';
 import { useTranslation } from '@/i18n';
+import { toast } from 'sonner';
 
 export default function NewsDetailPage() {
   const params = useParams();
@@ -60,53 +61,48 @@ export default function NewsDetailPage() {
     if (typeof window !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(window.location.href);
       setCopiedToast(true);
+      toast.success(t.newsDetailPage.copiedToast);
       setTimeout(() => setCopiedToast(false), 2500);
     }
   };
 
   return (
-    <div className="bg-[#FAF7F2] min-h-screen py-10 sm:py-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Copied Toast */}
-        {copiedToast && (
-          <div className="fixed bottom-6 right-6 z-40 bg-[#231812] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-5">
-            <Check className="w-4 h-4 text-emerald-400" />
-            <span>{t.newsDetailPage.copiedToast}</span>
-          </div>
-        )}
-
+    <div className="bg-[#FAF7F2] min-h-screen py-6 sm:py-12 lg:py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
         {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-xs text-stone-500 flex-wrap">
-          <Link href="/" className="hover:text-[#F37021]">
+        <nav className="flex items-center gap-1.5 sm:gap-2 text-xs text-stone-500 flex-wrap min-w-0">
+          <Link href="/" className="hover:text-[#F37021] shrink-0">
             {t.common.home}
           </Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <Link href="/news" className="hover:text-[#F37021]">
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <Link href="/news" className="hover:text-[#F37021] shrink-0">
             {t.common.news}
           </Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <span className="font-semibold text-[#231812] truncate max-w-md">{article.title}</span>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <span className="font-semibold text-[#231812] min-w-0 max-w-full truncate sm:max-w-md">
+            {article.title}
+          </span>
         </nav>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* LEFT: Main Article Content */}
-          <article className="lg:col-span-8 bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-10 shadow-xs space-y-6">
+          <article className="lg:col-span-8 bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-8 lg:p-10 shadow-xs space-y-6 min-w-0">
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                 <span className="px-3 py-1 rounded-full bg-orange-50 text-[#F37021] border border-orange-200 text-[11px] font-bold">
                   {article.category}
                 </span>
                 <span className="text-xs text-stone-500 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
+                  <Calendar className="w-3.5 h-3.5 text-[#F37021] shrink-0" />
                   {article.date}
                 </span>
                 <span className="text-xs text-stone-500 flex items-center gap-1">
-                  <User className="w-3.5 h-3.5 text-[#F37021]" />
+                  <User className="w-3.5 h-3.5 text-[#F37021] shrink-0" />
                   {t.newsDetailPage.postedBy} <strong className="text-[#231812]">{article.author}</strong>
                 </span>
               </div>
 
-              <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#231812] leading-snug">
+              <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#231812] leading-snug break-words">
                 {article.title}
               </h1>
 
@@ -115,21 +111,28 @@ export default function NewsDetailPage() {
               </p>
             </div>
 
-            {/* Hero Thumbnail */}
+            {/* Hero Thumbnail — full banner visible without cropping or overlaid button clipping */}
             <button
               type="button"
               onClick={() => setLightboxIndex(0)}
-              className="group relative w-full rounded-2xl overflow-hidden border border-stone-200 bg-stone-100 block cursor-zoom-in"
+              className="group w-full rounded-2xl overflow-hidden border border-stone-200 bg-[#FAF7F2] block cursor-zoom-in text-left"
             >
-              <img
-                src={article.thumbnail}
-                alt={article.title}
-                className="w-full max-h-[460px] object-cover group-hover:scale-[1.02] transition-transform duration-500"
-              />
-              <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-black/75 text-white text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-sm">
-                <ZoomIn className="w-3.5 h-3.5" />
-                {t.common.zoomIn}
-              </span>
+              <div className="w-full bg-[#FAF7F2] overflow-hidden">
+                <img
+                  src={article.thumbnail}
+                  alt={article.title}
+                  className="w-full h-auto max-h-[460px] object-contain mx-auto block group-hover:scale-[1.01] transition-transform duration-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white border-t border-stone-200/80 min-h-[44px]">
+                <span className="text-[11px] font-medium text-stone-500 truncate">
+                  {article.category} • {article.date}
+                </span>
+                <span className="px-3 py-1.5 rounded-full bg-[#231812] group-hover:bg-[#F37021] text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors shrink-0">
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>{t.common.zoomIn}</span>
+                </span>
+              </div>
             </button>
 
             {/* Body Paragraphs */}
@@ -186,7 +189,7 @@ export default function NewsDetailPage() {
             <div className="pt-4 border-t border-stone-100">
               <Link
                 href="/news"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F37021] hover:underline"
+                className="inline-flex items-center gap-1.5 min-h-[40px] py-2 text-xs font-bold text-[#F37021] hover:underline"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{t.newsDetailPage.backToList}</span>
@@ -195,9 +198,9 @@ export default function NewsDetailPage() {
           </article>
 
           {/* RIGHT: Sticky Sidebar */}
-          <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
+          <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24 min-w-0">
             {/* Share Card */}
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 shadow-xs space-y-3">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-xs space-y-3">
               <h3 className="font-display text-base font-bold text-[#231812] flex items-center gap-2">
                 <Share2 className="w-4 h-4 text-[#F37021]" />
                 <span>{t.newsDetailPage.shareTitle}</span>
@@ -208,7 +211,7 @@ export default function NewsDetailPage() {
               <button
                 type="button"
                 onClick={handleCopyUrl}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#FAF7F2] hover:bg-orange-50 border border-stone-200 text-xs font-bold text-[#231812] transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FAF7F2] hover:bg-orange-50 border border-stone-200 text-xs font-bold text-[#231812] transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 {copiedToast ? (
                   <>
@@ -264,16 +267,16 @@ export default function NewsDetailPage() {
                 {t.newsDetailPage.ctaTitle}
               </h3>
               <p className="text-xs text-stone-300 leading-relaxed">{t.newsDetailPage.ctaDesc}</p>
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2.5 pt-1">
                 <Link
                   href="/products"
-                  className="block w-full py-2.5 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-center text-xs font-bold transition-colors"
+                  className="flex items-center justify-center w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-center text-xs font-bold transition-colors"
                 >
                   {t.newsDetailPage.ctaMenu}
                 </Link>
                 <Link
                   href="/b2b"
-                  className="block w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-center text-xs font-bold transition-colors"
+                  className="flex items-center justify-center w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-center text-xs font-bold transition-colors"
                 >
                   {t.newsDetailPage.ctaB2b}
                 </Link>

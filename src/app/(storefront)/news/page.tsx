@@ -55,7 +55,7 @@ export default function NewsPage() {
           <button
             type="button"
             onClick={() => setSelectedCategory('ALL')}
-            className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
               selectedCategory === 'ALL'
                 ? 'bg-[#231812] text-white border-[#231812] shadow-xs'
                 : 'bg-white text-stone-700 border-stone-200 hover:border-[#F37021] hover:text-[#F37021]'
@@ -69,7 +69,7 @@ export default function NewsPage() {
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+              className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
                 selectedCategory === cat
                   ? 'bg-[#F37021] text-white border-[#F37021] shadow-xs'
                   : 'bg-white text-stone-700 border-stone-200 hover:border-[#F37021] hover:text-[#F37021]'
@@ -81,28 +81,28 @@ export default function NewsPage() {
         </div>
 
         {/* Articles Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
           {filteredArticles.map((article) => (
             <Link
               key={article.slug}
               href={`/news/${article.slug}`}
-              className="group bg-white rounded-3xl border border-stone-200/80 overflow-hidden hover:border-[#F37021]/60 hover:shadow-xl transition-all flex flex-col justify-between"
+              className="group bg-white rounded-3xl border border-stone-200/80 overflow-hidden hover:border-[#F37021]/60 hover:shadow-xl transition-all flex flex-col justify-between min-w-0"
             >
               <div>
-                <div className="relative aspect-[16/10] w-full bg-stone-100 overflow-hidden">
+                <div className="relative aspect-[16/9] w-full bg-[#FAF7F2] overflow-hidden border-b border-stone-100">
                   <img
                     src={article.thumbnail}
                     alt={article.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
                     loading="lazy"
                   />
-                  <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white/95 text-[#231812] text-[10px] font-bold shadow-xs">
-                    {article.category}
-                  </span>
                 </div>
 
-                <div className="p-6 space-y-3">
-                  <div className="flex items-center gap-3 text-[11px] text-stone-500">
+                <div className="p-5 sm:p-6 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
+                    <span className="px-2.5 py-0.5 rounded-full bg-orange-50 text-[#F37021] border border-orange-200/80 text-[10px] font-bold">
+                      {article.category}
+                    </span>
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
                       {article.date}

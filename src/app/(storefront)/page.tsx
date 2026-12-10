@@ -120,13 +120,13 @@ export default function HomePage() {
           1. HERO BANNER SECTION
          ===================================================================== */}
       <section className="relative overflow-hidden bg-gradient-to-br from-[#FAF7F2] via-[#FFF4E9] to-[#FCE9D8] border-b border-stone-200/70">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-16 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* Hero Left Copy */}
-            <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 border border-orange-200 shadow-2xs text-xs font-bold text-[#F37021]">
-                <ChefHat className="w-4 h-4" />
-                <span>{aboutData.eyebrow} • COBI GROUP</span>
+            <div className="lg:col-span-7 space-y-5 sm:space-y-6 min-w-0">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 border border-orange-200 shadow-2xs text-xs font-bold text-[#F37021] max-w-full">
+                <ChefHat className="w-4 h-4 shrink-0" />
+                <span className="truncate">{aboutData.eyebrow} • COBI GROUP</span>
               </div>
 
               <h1 className="font-display text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-tight leading-[1.14] text-[#231812]">
@@ -141,18 +141,18 @@ export default function HomePage() {
               </p>
 
               {/* Hero CTAs */}
-              <div className="flex flex-wrap items-center gap-3.5 pt-1">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
                 <Link
                   href="/products"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all"
                 >
                   <span>{t.home.ctaExploreMenu}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 shrink-0" />
                 </Link>
 
                 <Link
                   href="/b2b"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#231812] hover:bg-stone-800 text-white font-bold text-sm shadow-md transition-all"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-2xl bg-[#231812] hover:bg-stone-800 text-white font-bold text-sm shadow-md transition-all"
                 >
                   <span>{t.home.ctaOrderB2b}</span>
                 </Link>
@@ -160,9 +160,9 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => setIsVideoOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white hover:bg-orange-50 border border-stone-200 text-[#231812] font-bold text-sm transition-all cursor-pointer shadow-xs"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-3 rounded-2xl bg-white hover:bg-orange-50 border border-stone-200 text-[#231812] font-bold text-sm transition-all cursor-pointer shadow-xs"
                 >
-                  <span className="w-6 h-6 rounded-full bg-[#F37021]/15 text-[#F37021] flex items-center justify-center">
+                  <span className="w-6 h-6 rounded-full bg-[#F37021]/15 text-[#F37021] flex items-center justify-center shrink-0">
                     <Play className="w-3.5 h-3.5 fill-[#F37021]" />
                   </span>
                   <span>{t.home.ctaWatchVideo}</span>
@@ -171,7 +171,7 @@ export default function HomePage() {
             </div>
 
             {/* Hero Right Framed Image Card */}
-            <div className="lg:col-span-5">
+            <div className="lg:col-span-5 min-w-0">
               <div className="relative rounded-3xl overflow-hidden shadow-2xl border border-white/80 bg-[#231812] group">
                 <div className="aspect-[4/3] w-full overflow-hidden">
                   <img
@@ -181,11 +181,11 @@ export default function HomePage() {
                   />
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent pointer-events-none" />
-                <div className="absolute bottom-0 left-0 right-0 p-6 text-white space-y-1.5">
+                <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 text-white space-y-1">
                   <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-[#FFA062]">
                     {t.home.heroCardEyebrow}
                   </span>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold leading-snug">
+                  <h2 className="font-display text-lg sm:text-2xl font-bold leading-snug">
                     {t.home.heroCardTitle}
                   </h2>
                   <p className="text-xs text-stone-200 leading-relaxed line-clamp-2">
@@ -297,16 +297,16 @@ export default function HomePage() {
               </div>
 
               {/* Stats Row */}
-              <div className="grid grid-cols-3 gap-3 pt-2">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2">
                 {aboutData.stats.map((st, idx) => (
                   <div
                     key={idx}
-                    className="bg-white rounded-2xl p-3.5 border border-stone-200/80 shadow-2xs"
+                    className="bg-white rounded-2xl p-2.5 sm:p-3.5 border border-stone-200/80 shadow-2xs min-w-0"
                   >
-                    <p className="font-display text-xl sm:text-2xl font-bold text-[#F37021]">
+                    <p className="font-display text-lg sm:text-2xl font-bold text-[#F37021] leading-tight">
                       {st.value}
                     </p>
-                    <p className="text-[11px] text-stone-600 font-medium mt-0.5 leading-snug">
+                    <p className="text-[11px] text-stone-600 font-medium mt-0.5 leading-snug break-words">
                       {st.label}
                     </p>
                   </div>
@@ -330,9 +330,9 @@ export default function HomePage() {
       {/* =====================================================================
           4. B2B WHOLESALE BANNER
          ===================================================================== */}
-      <section className="py-12 bg-[#231812] text-white">
+      <section className="py-10 sm:py-12 bg-[#231812] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="rounded-3xl bg-gradient-to-r from-[#2D2018] via-[#3A281D] to-[#231812] border border-white/10 p-8 sm:p-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
+          <div className="rounded-3xl bg-gradient-to-r from-[#2D2018] via-[#3A281D] to-[#231812] border border-white/10 p-5 sm:p-10 lg:p-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 lg:gap-8">
             <div className="space-y-3 max-w-2xl">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#FFA062]">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -348,10 +348,10 @@ export default function HomePage() {
 
             <Link
               href="/b2b"
-              className="inline-flex items-center gap-2 px-7 py-4 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-xl shadow-[#F37021]/25 transition-all shrink-0"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-7 py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-xl shadow-[#F37021]/25 transition-all shrink-0"
             >
               <span>{t.home.b2bBannerBtn}</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4 shrink-0" />
             </Link>
           </div>
         </div>
@@ -383,13 +383,13 @@ export default function HomePage() {
           </div>
 
           {/* Category Filter Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-8 no-scrollbar">
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-8 no-scrollbar">
             {featuredTabs.map((tab) => (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer border shrink-0 ${
                   activeTab === tab.key
                     ? 'bg-[#231812] text-white border-[#231812] shadow-sm'
                     : 'bg-white text-stone-700 border-stone-200 hover:border-[#F37021] hover:text-[#F37021]'
@@ -589,26 +589,26 @@ export default function HomePage() {
                 className="group bg-[#FAF7F2] rounded-3xl border border-stone-200/80 overflow-hidden hover:border-[#F37021]/60 hover:shadow-lg transition-all flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative aspect-[16/10] bg-stone-100 overflow-hidden">
+                  <div className="relative aspect-[16/9] bg-[#FAF7F2] overflow-hidden border-b border-stone-200/60">
                     <img
                       src={article.thumbnail}
                       alt={article.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
                       loading="lazy"
                     />
-                    <div className="absolute top-3 left-3 flex items-center gap-2">
+                  </div>
+
+                  <div className="p-5 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {idx === 0 && (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F37021] text-white">
                           {t.home.featuredBadge}
                         </span>
                       )}
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 text-[#231812]">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white border border-stone-200 text-[#231812]">
                         {article.category}
                       </span>
                     </div>
-                  </div>
-
-                  <div className="p-5 space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
                       <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
                       <span>{article.date}</span>
