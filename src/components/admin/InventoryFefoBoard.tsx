@@ -23,9 +23,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  AdminListShell,
   PortalPageHeader,
   PortalModal,
   PortalDataTable,
+  TablePagination,
   BranchSelect,
   EmptyState,
   type DataTableColumn,
@@ -154,7 +156,7 @@ export default function InventoryFefoBoard({
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [receivingBatchId, setReceivingBatchId] = useState<string | null>(null);
   const [disposingBatch, setDisposingBatch] = useState<InventoryBatch | null>(null);
@@ -204,19 +206,41 @@ export default function InventoryFefoBoard({
 
   // Fetch FEFO batches (includeExpired=true so EXPIRED & DISPOSED batches appear for staff review)
   const {
-    data: batches = [],
+    data: batchesRes,
     isLoading,
     isError,
     isFetching,
     refetch,
-  } = useQuery<InventoryBatch[]>({
-    queryKey: ['inventory-batches', isManagerRole ? 'MANAGER' : 'ADMIN', effectiveQueryBranchId || 'ALL'],
+  } = useQuery({
+    queryKey: [
+      'inventory-batches',
+      isManagerRole ? 'MANAGER' : 'ADMIN',
+      effectiveQueryBranchId || 'ALL',
+      quickTab,
+      debouncedSearch,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
-      inventoryApi.getBatches({
+      inventoryApi.getBatchesPaged({
         branchId: effectiveQueryBranchId,
-        includeExpired: true,
+        status:
+          quickTab === 'IN_TRANSIT' ||
+          quickTab === 'AVAILABLE' ||
+          quickTab === 'EXPIRED' ||
+          quickTab === 'DISPOSED'
+            ? quickTab
+            : undefined,
+        nearExpiryOnly: quickTab === 'NEAR_EXPIRY' ? true : undefined,
+        lowStockOnly: quickTab === 'LOW_STOCK' ? true : undefined,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
       }),
+    placeholderData: (prev) => prev,
   });
+  const batches = batchesRes?.data ?? [];
+  const batchesMeta = batchesRes?.meta;
 
   // Fetch Inventory Alerts (expiringBatches, expiredBatches awaiting disposal, lowStockProducts)
   const { data: alertsData } = useQuery<InventoryAlertsResponse>({
@@ -240,84 +264,25 @@ export default function InventoryFefoBoard({
     { enabled: Boolean(user) }
   );
 
-  // Sort FEFO: EXPIRED (needs disposal) -> IN_TRANSIT -> AVAILABLE (soonest expiry) -> DISPOSED
-  const sortedBatches = useMemo(() => {
-    const priority = (st?: BatchStatus) => {
-      if (st === 'EXPIRED') return 0;
-      if (st === 'IN_TRANSIT') return 1;
-      if (st === 'AVAILABLE' || !st) return 2;
-      return 3; // DISPOSED
-    };
-    return [...batches].sort((a, b) => {
-      const pDiff = priority(a.status) - priority(b.status);
-      if (pDiff !== 0) return pDiff;
-      return new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime();
-    });
-  }, [batches]);
+  // Server trả đúng thứ tự FEFO (EXPIRED -> IN_TRANSIT -> AVAILABLE -> DISPOSED)
+  const sortedBatches = batches;
 
-  const summaryCounts = useMemo(() => {
-    let inTransit = 0;
-    let available = 0;
-    let expired = 0;
-    let disposed = 0;
-    let nearExpiry = 0;
-    let urgent = 0;
-    let lowStock = 0;
-    sortedBatches.forEach((b) => {
-      const st: BatchStatus = b.status ?? 'AVAILABLE';
-      if (st === 'IN_TRANSIT') {
-        inTransit += 1;
-        return;
-      }
-      if (st === 'EXPIRED') {
-        expired += 1;
-        return;
-      }
-      if (st === 'DISPOSED') {
-        disposed += 1;
-        return;
-      }
-      available += 1;
-      const r = getBatchFefoRisk(b.expiresAt, locale);
-      if (r.level === 'URGENT') urgent += 1;
-      if (r.level === 'URGENT' || r.level === 'WARNING') nearExpiry += 1;
-      if (b.quantity <= 15) lowStock += 1;
-    });
-    return {
-      total: sortedBatches.length,
-      inTransit,
-      available,
-      expired,
-      disposed,
-      nearExpiry,
-      urgent,
-      lowStock,
-    };
-  }, [sortedBatches, locale]);
+  const summaryCounts = batchesMeta?.summary ?? {
+    total: 0,
+    inTransit: 0,
+    available: 0,
+    expired: 0,
+    disposed: 0,
+    nearExpiry: 0,
+    urgent: 0,
+    lowStock: 0,
+  };
 
   const expiredAlertCount = alertsData?.expiredBatches?.length ?? summaryCounts.expired;
 
-  const filteredBatches = useMemo(() => {
-    return sortedBatches.filter((b) => {
-      const status: BatchStatus = b.status ?? 'AVAILABLE';
-      const r = getBatchFefoRisk(b.expiresAt, locale);
-      if (quickTab === 'IN_TRANSIT' && status !== 'IN_TRANSIT') return false;
-      if (quickTab === 'AVAILABLE' && status !== 'AVAILABLE') return false;
-      if (quickTab === 'EXPIRED' && status !== 'EXPIRED') return false;
-      if (quickTab === 'DISPOSED' && status !== 'DISPOSED') return false;
-      if (quickTab === 'NEAR_EXPIRY' && (status !== 'AVAILABLE' || r.level === 'HEALTHY')) return false;
-      if (quickTab === 'LOW_STOCK' && (status !== 'AVAILABLE' || b.quantity > 15)) return false;
-
-      if (!debouncedSearch) return true;
-      const target = `${b.batchCode} ${b.product?.name || ''} ${b.product?.nameEn || ''} ${
-        b.product?.sku || ''
-      } ${b.disposalReason || ''}`.toLowerCase();
-      return target.includes(debouncedSearch);
-    });
-  }, [sortedBatches, quickTab, debouncedSearch, locale]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize));
-  const paginatedBatches = filteredBatches.slice((page - 1) * pageSize, page * pageSize);
+  const filteredBatches = sortedBatches;
+  const paginatedBatches = sortedBatches;
+  const safePage = batchesMeta?.page ?? page;
 
   const receiveBatchMutation = useMutation({
     mutationFn: (batchId: string) => inventoryApi.receiveBatch(batchId),
@@ -470,277 +435,273 @@ export default function InventoryFefoBoard({
     }
   };
 
+  const hasAnyAlert =
+    expiredAlertCount > 0 || summaryCounts.nearExpiry > 0 || summaryCounts.inTransit > 0;
+
   return (
-    <div className="space-y-6">
-      <PortalPageHeader
-        badge={locale === 'en' ? 'FEFO Cold-Chain Stock Control' : 'Kiểm Soát Hạn Sử Dụng FEFO'}
-        badgeExtra={
-          isManagerRole && resolvedBranchName ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
-              <Store className="w-3 h-3 text-[#F37021]" />
-              <span>
-                {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
-              </span>
-            </span>
+    <>
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={locale === 'en' ? 'FEFO Cold-Chain Stock Control' : 'Kiểm Soát Hạn Sử Dụng FEFO'}
+            badgeExtra={
+              isManagerRole && resolvedBranchName ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
+                  <Store className="w-3 h-3 text-[#F37021]" />
+                  <span>
+                    {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
+                  </span>
+                </span>
+              ) : undefined
+            }
+            title={
+              !isManagerRole
+                ? locale === 'en'
+                  ? 'All-Branch FEFO Batch Inventory'
+                  : 'Quản Lý Kho Lô Hàng FEFO Toàn Hệ Thống'
+                : locale === 'en'
+                ? `Branch FEFO Inventory${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
+                : `Kho Lô Hàng FEFO${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
+            }
+            description={
+              locale === 'en'
+                ? 'Confirm IN_TRANSIT batch arrivals to publish AVAILABLE stock; FEFO priority: Red (≤ 24h), Yellow (≤ 48h), Green (> 48h).'
+                : 'Xác nhận nhận các lô đang vận chuyển (IN_TRANSIT) để mở bán (AVAILABLE); ưu tiên FEFO: Đỏ (≤ 24h), Vàng (≤ 48h), Xanh (> 48h).'
+            }
+            icon={<Boxes className="w-6 h-6" />}
+            actionLabel={locale === 'en' ? 'Import New Batch' : 'Nhập lô hàng mới'}
+            actionIcon={<Plus className="w-4 h-4" />}
+            onAction={openCreateModal}
+            rightSlot={
+              <>
+                {!isManagerRole && (
+                  <BranchSelect
+                    className="w-full sm:w-60"
+                    triggerClassName="bg-[#F8F7F4]"
+                    ariaLabel="Filter batches by branch"
+                    value={selectedBranchId || 'ALL'}
+                    onValueChange={(val) => {
+                      setSelectedBranchId(val === 'ALL' ? '' : val);
+                      setPage(1);
+                    }}
+                    branches={branches}
+                    showCity
+                    allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={isFetching}
+                  className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                  <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+                </button>
+              </>
+            }
+          />
+        }
+        alerts={
+          hasAnyAlert ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {expiredAlertCount > 0 && (
+                <div className="flex-1 min-w-[260px] bg-red-50 border border-red-300 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2.5 shadow-2xs">
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="font-bold text-red-950 truncate">
+                      {t.portalFlow.expiredAlertBannerTitlePrefix} {expiredAlertCount}{' '}
+                      {t.portalFlow.expiredAlertBannerTitleSuffix}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickTab('EXPIRED');
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    {t.portalFlow.expiredAlertFilterBtn} ({expiredAlertCount})
+                  </button>
+                </div>
+              )}
+
+              {summaryCounts.nearExpiry > 0 && (
+                <div className="flex-1 min-w-[260px] bg-gradient-to-r from-red-50 via-amber-50 to-orange-50 border border-amber-300 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="font-bold text-amber-950 truncate">
+                      {locale === 'en'
+                        ? `${summaryCounts.nearExpiry} batch(es) expiring ≤ 48h`
+                        : `${summaryCounts.nearExpiry} lô cận date (≤ 48 giờ)`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickTab('NEAR_EXPIRY');
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    {locale === 'en' ? 'Filter' : 'Xem ngay'}
+                  </button>
+                </div>
+              )}
+
+              {summaryCounts.inTransit > 0 && (
+                <div className="flex-1 min-w-[260px] bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0">
+                      <Truck className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="font-bold text-sky-950 truncate">
+                      {locale === 'en'
+                        ? `${summaryCounts.inTransit} IN_TRANSIT awaiting receipt`
+                        : `${summaryCounts.inTransit} lô đang vận chuyển chờ nhận`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickTab('IN_TRANSIT');
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    {t.portalFlow.filterInTransit} ({summaryCounts.inTransit})
+                  </button>
+                </div>
+              )}
+            </div>
           ) : undefined
         }
-        title={
-          !isManagerRole
-            ? locale === 'en'
-              ? 'All-Branch FEFO Batch Inventory'
-              : 'Quản Lý Kho Lô Hàng FEFO Toàn Hệ Thống'
-            : locale === 'en'
-            ? `Branch FEFO Inventory${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
-            : `Kho Lô Hàng FEFO${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
-        }
-        description={
-          locale === 'en'
-            ? 'Confirm IN_TRANSIT batch arrivals to publish AVAILABLE stock; FEFO priority: Red (≤ 24h), Yellow (≤ 48h), Green (> 48h).'
-            : 'Xác nhận nhận các lô đang vận chuyển (IN_TRANSIT) để mở bán (AVAILABLE); ưu tiên FEFO: Đỏ (≤ 24h), Vàng (≤ 48h), Xanh (> 48h).'
-        }
-        icon={<Boxes className="w-6 h-6" />}
-        actionLabel={locale === 'en' ? 'Import New Batch' : 'Nhập lô hàng mới'}
-        actionIcon={<Plus className="w-4 h-4" />}
-        onAction={openCreateModal}
-        rightSlot={
-          <>
-            {!isManagerRole && (
-              <BranchSelect
-                className="w-60"
-                triggerClassName="bg-[#F8F7F4]"
-                ariaLabel="Filter batches by branch"
-                value={selectedBranchId || 'ALL'}
-                onValueChange={(val) => {
-                  setSelectedBranchId(val === 'ALL' ? '' : val);
-                  setPage(1);
-                }}
-                branches={branches}
-                showCity
-                allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
+              {[
+                {
+                  id: 'ALL' as const,
+                  label: locale === 'en' ? 'All Batches' : 'Tất cả lô',
+                  count: summaryCounts.total,
+                  icon: <Boxes className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+                {
+                  id: 'EXPIRED' as const,
+                  label: t.portalFlow.filterExpired,
+                  count: summaryCounts.expired,
+                  icon: <AlertCircle className="w-3.5 h-3.5" />,
+                  alertBadge: summaryCounts.expired > 0,
+                },
+                {
+                  id: 'IN_TRANSIT' as const,
+                  label: t.portalFlow.filterInTransit,
+                  count: summaryCounts.inTransit,
+                  icon: <Truck className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+                {
+                  id: 'AVAILABLE' as const,
+                  label: t.portalFlow.filterAvailable,
+                  count: summaryCounts.available,
+                  icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+                {
+                  id: 'DISPOSED' as const,
+                  label: t.portalFlow.filterDisposed,
+                  count: summaryCounts.disposed,
+                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+                {
+                  id: 'NEAR_EXPIRY' as const,
+                  label: locale === 'en' ? 'Near Expiry ≤ 48h' : 'Cận date ≤ 48h',
+                  count: summaryCounts.nearExpiry,
+                  icon: <AlertTriangle className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+                {
+                  id: 'LOW_STOCK' as const,
+                  label: locale === 'en' ? 'Low Stock (≤ 15)' : 'Sắp hết (≤ 15)',
+                  count: summaryCounts.lowStock,
+                  icon: <PackageMinus className="w-3.5 h-3.5" />,
+                  alertBadge: false,
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setQuickTab(tab.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    quickTab === tab.id
+                      ? 'bg-[#231812] text-white'
+                      : tab.alertBadge
+                      ? 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
+                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
+                      quickTab === tab.id
+                        ? 'bg-[#F37021] text-white'
+                        : tab.alertBadge
+                        ? 'bg-red-600 text-white'
+                        : 'bg-stone-200/80 text-stone-700'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full lg:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en'
+                    ? 'Search batch code, product, SKU...'
+                    : 'Tìm mã lô, tên bánh, mã SKU...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
               />
-            )}
-
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isFetching}
-              className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-            </button>
-          </>
+            </div>
+          </div>
         }
-      />
-
-      {/* Prominent EXPIRED Batches Awaiting Disposal Alert Banner (from GET /inventory/alerts) */}
-      {expiredAlertCount > 0 && (
-        <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
-              <Trash2 className="w-5 h-5" />
-            </div>
-            <div className="text-xs space-y-0.5">
-              <p className="font-extrabold text-red-950 text-sm">
-                {t.portalFlow.expiredAlertBannerTitlePrefix} {expiredAlertCount}{' '}
-                {t.portalFlow.expiredAlertBannerTitleSuffix}
-              </p>
-              <p className="text-red-800">{t.portalFlow.expiredAlertBannerDesc}</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setQuickTab('EXPIRED');
-              setPage(1);
-            }}
-            className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 self-start sm:self-center cursor-pointer transition-colors"
-          >
-            {t.portalFlow.expiredAlertFilterBtn} ({expiredAlertCount})
-          </button>
-        </div>
-      )}
-
-      {/* Prominent FEFO Warning Banner */}
-      {summaryCounts.nearExpiry > 0 && (
-        <div className="bg-gradient-to-r from-red-50 via-amber-50 to-orange-50 border border-red-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div className="text-xs space-y-0.5">
-              <p className="font-bold text-red-950 text-sm">
-                {locale === 'en'
-                  ? `FEFO Attention Required: ${summaryCounts.nearExpiry} batch(es) expiring within 48 hours!`
-                  : `Cảnh Báo Kho FEFO: Có ${summaryCounts.nearExpiry} lô bánh cận date (≤ 48 giờ) cần ưu tiên xuất trước!`}
-              </p>
-              <p className="text-red-800">
-                {locale === 'en'
-                  ? `${summaryCounts.urgent} urgent/expired (≤ 24h) • ${summaryCounts.lowStock} low-stock batch(es) (≤ 15 units).`
-                  : `Trong đó ${summaryCounts.urgent} lô mức Đỏ (≤ 24h hoặc hết hạn) và ${summaryCounts.lowStock} lô sắp hết hàng (≤ 15 cái).`}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setQuickTab('NEAR_EXPIRY');
-              setPage(1);
-            }}
-            className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 cursor-pointer self-start sm:self-center"
-          >
-            {locale === 'en' ? 'Filter Near-Expiry' : 'Xem ngay lô cận date'}
-          </button>
-        </div>
-      )}
-
-      {/* IN_TRANSIT Incoming Stock Notice Banner */}
-      {summaryCounts.inTransit > 0 && (
-        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
-              <Truck className="w-5 h-5" />
-            </div>
-            <div className="text-xs space-y-0.5">
-              <p className="font-bold text-sky-950 text-sm">
-                {locale === 'en'
-                  ? `${summaryCounts.inTransit} batch(es) currently IN_TRANSIT awaiting branch receipt confirmation`
-                  : `Có ${summaryCounts.inTransit} lô hàng đang vận chuyển (IN_TRANSIT) chờ chi nhánh xác nhận đã nhận`}
-              </p>
-              <p className="text-sky-800">{t.portalFlow.inTransitHint}</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setQuickTab('IN_TRANSIT');
-              setPage(1);
-            }}
-            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 cursor-pointer self-start sm:self-center"
-          >
-            {t.portalFlow.filterInTransit} ({summaryCounts.inTransit})
-          </button>
-        </div>
-      )}
-
-      {/* Quick Filter Bar (4 Batch Statuses + FEFO Risk Filters) + Search */}
-      <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-          {[
-            {
-              id: 'ALL' as const,
-              label: locale === 'en' ? 'All Batches' : 'Tất cả lô',
-              count: summaryCounts.total,
-              icon: <Boxes className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-            {
-              id: 'EXPIRED' as const,
-              label: t.portalFlow.filterExpired,
-              count: summaryCounts.expired,
-              icon: <AlertCircle className="w-3.5 h-3.5" />,
-              alertBadge: summaryCounts.expired > 0,
-            },
-            {
-              id: 'IN_TRANSIT' as const,
-              label: t.portalFlow.filterInTransit,
-              count: summaryCounts.inTransit,
-              icon: <Truck className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-            {
-              id: 'AVAILABLE' as const,
-              label: t.portalFlow.filterAvailable,
-              count: summaryCounts.available,
-              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-            {
-              id: 'DISPOSED' as const,
-              label: t.portalFlow.filterDisposed,
-              count: summaryCounts.disposed,
-              icon: <Trash2 className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-            {
-              id: 'NEAR_EXPIRY' as const,
-              label: locale === 'en' ? 'Near Expiry ≤ 48h' : 'Cận date ≤ 48h',
-              count: summaryCounts.nearExpiry,
-              icon: <AlertTriangle className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-            {
-              id: 'LOW_STOCK' as const,
-              label: locale === 'en' ? 'Low Stock (≤ 15)' : 'Sắp hết (≤ 15)',
-              count: summaryCounts.lowStock,
-              icon: <PackageMinus className="w-3.5 h-3.5" />,
-              alertBadge: false,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setQuickTab(tab.id);
-                setPage(1);
-              }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                quickTab === tab.id
-                  ? 'bg-[#231812] text-white'
-                  : tab.alertBadge
-                  ? 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
-                  : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
-                  quickTab === tab.id
-                    ? 'bg-[#F37021] text-white'
-                    : tab.alertBadge
-                    ? 'bg-red-600 text-white'
-                    : 'bg-stone-200/80 text-stone-700'
-                }`}
-              >
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={
-              locale === 'en'
-                ? 'Search batch code, product, SKU...'
-                : 'Tìm mã lô, tên bánh, mã SKU...'
-            }
-            className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-          />
-        </div>
-      </div>
-
-      {/* Batches PortalDataTable */}
-      {isError ? (
-        <div className="bg-white rounded-2xl border border-red-200 p-10 text-center text-xs text-red-600">
-          {locale === 'en'
-            ? 'Failed to fetch batches from /inventory/batches.'
-            : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
-        </div>
-      ) : (
+      >
         <PortalDataTable<InventoryBatch>
+          fillHeight
+          stickyHeader
           data={paginatedBatches}
           isLoading={isLoading}
           loadingRows={5}
           keyExtractor={(batch) => batch.id}
+          errorState={
+            isError ? (
+              <div className="text-center text-xs text-red-600">
+                {locale === 'en'
+                  ? 'Failed to fetch batches from /inventory/batches.'
+                  : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
+              </div>
+            ) : undefined
+          }
           rowClassName={(batch) => {
             const st: BatchStatus = batch.status ?? 'AVAILABLE';
             if (st === 'EXPIRED') {
@@ -755,21 +716,19 @@ export default function InventoryFefoBoard({
             return `transition-colors ${getBatchFefoRisk(batch.expiresAt, locale).rowClass}`;
           }}
           emptyState={
-            <div className="bg-white rounded-2xl border border-black/5 shadow-2xs p-8">
-              <EmptyState
-                icon={<Boxes className="w-6 h-6" />}
-                title={
-                  locale === 'en'
-                    ? 'No FEFO batches match this filter'
-                    : 'Không có lô hàng nào khớp bộ lọc'
-                }
-                description={
-                  locale === 'en'
-                    ? 'Try changing the status filter or importing a new batch.'
-                    : 'Hãy thử đổi bộ lọc trạng thái hoặc bấm Nhập lô hàng mới.'
-                }
-              />
-            </div>
+            <EmptyState
+              icon={<Boxes className="w-6 h-6" />}
+              title={
+                locale === 'en'
+                  ? 'No FEFO batches match this filter'
+                  : 'Không có lô hàng nào khớp bộ lọc'
+              }
+              description={
+                locale === 'en'
+                  ? 'Try changing the status filter or importing a new batch.'
+                  : 'Hãy thử đổi bộ lọc trạng thái hoặc bấm Nhập lô hàng mới.'
+              }
+            />
           }
           columns={[
             {
@@ -996,36 +955,21 @@ export default function InventoryFefoBoard({
             },
           ]}
           footer={
-            totalPages > 1 ? (
-              <div className="px-5 py-3.5 border-t border-stone-100 bg-[#F8F7F4] flex items-center justify-between text-xs">
-                <span className="text-stone-500">
-                  {locale === 'en'
-                    ? `Page ${page} of ${totalPages} (${filteredBatches.length} batches)`
-                    : `Trang ${page} / ${totalPages} (${filteredBatches.length} lô hàng)`}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    {locale === 'en' ? 'Prev' : 'Trước'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    {locale === 'en' ? 'Next' : 'Sau'}
-                  </button>
-                </div>
-              </div>
-            ) : undefined
+            <TablePagination
+              currentPage={safePage}
+              totalItems={batchesMeta?.total ?? filteredBatches.length}
+              pageSize={pageSize}
+              totalPagesOverride={batchesMeta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'batches' : 'lô'}
+            />
           }
         />
-      )}
+      </AdminListShell>
 
       {/* Import New Batch Modal */}
       <PortalModal
@@ -1201,6 +1145,6 @@ export default function InventoryFefoBoard({
           </form>
         )}
       </PortalModal>
-    </div>
+    </>
   );
 }

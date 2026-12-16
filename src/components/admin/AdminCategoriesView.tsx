@@ -7,9 +7,11 @@ import { toast } from 'sonner';
 import { Layers, Plus, Search } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
+  AdminListShell,
   PortalPageHeader,
   PortalModal,
   PortalDataTable,
+  TablePagination,
   EmptyState,
   ConfirmDialog,
   ActionButtons,
@@ -32,6 +34,8 @@ export function AdminCategoriesView() {
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [deletingCategory, setDeletingCategory] = useState<Category | null>(null);
@@ -44,7 +48,10 @@ export function AdminCategoriesView() {
   });
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput.trim().toLowerCase()), 250);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim().toLowerCase());
+      setPage(1);
+    }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
@@ -59,11 +66,20 @@ export function AdminCategoriesView() {
     }
   }, [isHydrated, user, router]);
 
-  const { data: categories = [], isLoading } = useQuery<Category[]>({
-    queryKey: ['categories', locale],
-    queryFn: () => categoriesApi.getAll(locale),
+  const { data: categoriesRes, isLoading } = useQuery({
+    queryKey: ['categories', locale, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      categoriesApi.getAllPaged({
+        lang: locale,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
+      }),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
+    placeholderData: (prev) => prev,
   });
+  const categories = categoriesRes?.data ?? [];
+  const categoriesMeta = categoriesRes?.meta;
 
   useRealtimeEvent(
     REALTIME_EVENTS.CATEGORY_UPDATED,
@@ -73,14 +89,9 @@ export function AdminCategoriesView() {
     { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
   );
 
-  const filteredCategories = useMemo(() => {
-    if (!debouncedSearch) return categories;
-    return categories.filter((c) =>
-      `${c.name} ${c.nameEn || ''} ${c.slug} ${getLocalizedCategoryName(c, 'en')}`
-        .toLowerCase()
-        .includes(debouncedSearch)
-    );
-  }, [categories, debouncedSearch]);
+  const filteredCategories = categories;
+  const paginatedCategories = categories;
+  const safePage = categoriesMeta?.page ?? page;
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateCategoryInput) => categoriesApi.create(payload),
@@ -247,51 +258,55 @@ export function AdminCategoriesView() {
 
   return (
     <PortalShell roleMode="ADMIN">
-      <div className="space-y-6">
-        <PortalPageHeader
-          badge={locale === 'en' ? 'Bilingual Category Management' : 'Quản Lý Danh Mục Song Ngữ'}
-          title={
-            locale === 'en'
-              ? 'Manage Cobi Bread Categories'
-              : 'Quản Lý Danh Mục Bánh Cobi Bread'
-          }
-          description={
-            locale === 'en'
-              ? 'Organize the core bakery categories, bilingual VI/EN labels, slugs, and display order.'
-              : 'Quản lý danh mục phân loại bánh chủ lực, tên song ngữ VI/EN, đường dẫn slug và thứ tự hiển thị.'
-          }
-          icon={<Layers className="w-6 h-6" />}
-          actionLabel={locale === 'en' ? 'Add Category' : 'Thêm danh mục mới'}
-          actionIcon={<Plus className="w-4 h-4" />}
-          onAction={openAddModal}
-        />
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={locale === 'en' ? 'Bilingual Category Management' : 'Quản Lý Danh Mục Song Ngữ'}
+            title={
+              locale === 'en'
+                ? 'Manage Cobi Bread Categories'
+                : 'Quản Lý Danh Mục Bánh Cobi Bread'
+            }
+            description={
+              locale === 'en'
+                ? 'Organize the core bakery categories, bilingual VI/EN labels, slugs, and display order.'
+                : 'Quản lý danh mục phân loại bánh chủ lực, tên song ngữ VI/EN, đường dẫn slug và thứ tự hiển thị.'
+            }
+            icon={<Layers className="w-6 h-6" />}
+            actionLabel={locale === 'en' ? 'Add Category' : 'Thêm danh mục mới'}
+            actionIcon={<Plus className="w-4 h-4" />}
+            onAction={openAddModal}
+          />
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <span className="text-xs font-bold text-stone-600">
+              {locale === 'en'
+                ? `Total: ${formatNumber(categoriesMeta?.total ?? filteredCategories.length)} categories`
+                : `Tổng số: ${formatNumber(categoriesMeta?.total ?? filteredCategories.length)} danh mục`}
+            </span>
 
-        {/* Search Bar */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-xs font-bold text-stone-600">
-            {locale === 'en'
-              ? `Total: ${formatNumber(filteredCategories.length)} categories`
-              : `Tổng số: ${formatNumber(filteredCategories.length)} danh mục`}
-          </span>
-
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                locale === 'en' ? 'Search category name or slug...' : 'Tìm tên danh mục hoặc slug...'
-              }
-              className="h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-            />
+            <div className="relative w-full sm:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en' ? 'Search category name or slug...' : 'Tìm tên danh mục hoặc slug...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-
-        {/* Categories Data Table (Flat, No Parent Category Column) */}
+        }
+      >
         <PortalDataTable
+          fillHeight
+          stickyHeader
           columns={columns}
-          data={filteredCategories}
+          data={paginatedCategories}
           keyExtractor={(cat) => cat.id}
           isLoading={isLoading}
           loadingRows={5}
@@ -306,8 +321,22 @@ export function AdminCategoriesView() {
               }
             />
           }
+          footer={
+            <TablePagination
+              currentPage={safePage}
+              totalItems={categoriesMeta?.total ?? filteredCategories.length}
+              pageSize={pageSize}
+              totalPagesOverride={categoriesMeta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'categories' : 'danh mục'}
+            />
+          }
         />
-      </div>
+      </AdminListShell>
 
       {/* Delete Confirmation Dialog */}
       <ConfirmDialog

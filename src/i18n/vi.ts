@@ -1021,6 +1021,18 @@ export const vi = {
     orderStatusUpdatedToast: 'Trạng thái đơn hàng vừa được cập nhật.',
     b2bUpdatedToast: 'Yêu cầu báo giá B2B vừa được cập nhật.',
   },
+  pagination: {
+    showingPrefix: 'Hiển thị',
+    ofTotalSeparator: '/ tổng',
+    prev: 'Trước',
+    next: 'Sau',
+    navAriaLabel: 'Điều hướng phân trang',
+    prevAriaLabel: 'Trang trước',
+    nextAriaLabel: 'Trang sau',
+    pageAriaPrefix: 'Trang',
+    perPage: 'Số dòng/trang',
+    perPageAriaLabel: 'Chọn số dòng hiển thị trên mỗi trang',
+  },
 };
 
 export type Translations = DeepStringify<typeof vi>;

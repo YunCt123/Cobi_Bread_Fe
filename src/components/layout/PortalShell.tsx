@@ -2,13 +2,18 @@
 
 import { isBatchExpiringWithinHours } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import {
+  SCROLL_LOCK_ALLOW_ATTR,
+  SCROLL_LOCK_TARGET_ATTR,
+  useLockBodyScroll,
+} from '@/hooks/useLockBodyScroll';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -58,6 +63,18 @@ interface NavGroup {
   }>;
 }
 
+const FIXED_VIEWPORT_LIST_PATHS = [
+  '/admin/orders',
+  '/admin/inventory',
+  '/admin/products',
+  '/admin/b2b-rfq',
+  '/admin/categories',
+  '/admin/users',
+  '/admin/branches',
+  '/manager/orders',
+  '/manager/inventory',
+];
+
 const PortalShellNestedContext = React.createContext<boolean>(false);
 
 export function PortalShell({ roleMode, children }: PortalShellProps) {
@@ -85,6 +102,28 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+
+  useLockBodyScroll(isMobileOpen, mobileDrawerRef);
+
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileOpen]);
+
+  const isFixedViewportListPage = useMemo(
+    () =>
+      FIXED_VIEWPORT_LIST_PATHS.some(
+        (p) => pathname === p || pathname.startsWith(`${p}/`)
+      ),
+    [pathname]
+  );
 
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -329,7 +368,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         </div>
 
         {/* Navigation Groups */}
-        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 px-3 space-y-6">
           {navGroups.map((group, gIdx) => (
             <div key={gIdx} className="space-y-1.5">
               {!compact && (
@@ -425,10 +464,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#231812] flex">
+    <div className="h-dvh overflow-hidden bg-[#F8F7F4] text-[#231812] flex">
       {/* Desktop Collapsible Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen z-30 transition-all duration-200 ${
+        className={`hidden lg:flex flex-col shrink-0 h-full z-30 transition-all duration-200 ${
           isCollapsed ? 'w-[76px]' : 'w-64'
         }`}
       >
@@ -437,21 +476,30 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
 
       {/* Mobile Slide-Over Drawer */}
       {isMobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex overscroll-contain"
+          role="dialog"
+          aria-modal="true"
+        >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setIsMobileOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl">
+          <div
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
+            className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl overscroll-contain outline-none"
+          >
             {renderSidebarContent(true)}
           </div>
         </div>
       )}
 
       {/* Main Workspace Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Header Bar */}
-        <header className="h-16 bg-white/95 backdrop-blur-md border-b border-black/5 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="h-16 shrink-0 bg-white/95 backdrop-blur-md border-b border-black/5 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Left: Mobile Drawer Button + Dynamic Breadcrumb */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -689,10 +737,27 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         </header>
 
         {/* Page Content Container */}
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <PortalShellNestedContext.Provider value={true}>
-            {children}
-          </PortalShellNestedContext.Provider>
+        <main
+          {...(!isFixedViewportListPage
+            ? { [SCROLL_LOCK_TARGET_ATTR]: 'portal-main' }
+            : {})}
+          className={
+            isFixedViewportListPage
+              ? 'flex-1 min-h-0 w-full overflow-hidden flex flex-col'
+              : 'flex-1 min-h-0 w-full overflow-y-auto overscroll-contain'
+          }
+        >
+          <div
+            className={
+              isFixedViewportListPage
+                ? 'flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-5 flex flex-col'
+                : 'max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8'
+            }
+          >
+            <PortalShellNestedContext.Provider value={true}>
+              {children}
+            </PortalShellNestedContext.Provider>
+          </div>
         </main>
       </div>
     </div>

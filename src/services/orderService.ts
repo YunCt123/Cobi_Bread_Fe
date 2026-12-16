@@ -17,6 +17,15 @@ function unwrap<T>(payload: T | { data?: T }): T {
   return payload as T;
 }
 
+export interface OrdersMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  statusCounts: Record<string, number>;
+  pendingOrders: Array<{ id: string; orderCode: string }>;
+}
+
 export const orderService = {
   create: async (payload: CreateOrderInput): Promise<Order> => {
     const { data } = await api.post<Order>(API_ENDPOINTS.ORDERS.BASE, payload);
@@ -44,6 +53,19 @@ export const orderService = {
     lang?: string;
   }): Promise<Order[]> => {
     const { data } = await api.get<Order[]>(API_ENDPOINTS.ORDERS.BASE, { params });
+    return data;
+  },
+  getAllPaged: async (params: {
+    branchId?: string;
+    statusGroup?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: Order[]; meta: OrdersMeta }> => {
+    const { data } = await api.get<{ data: Order[]; meta: OrdersMeta }>(
+      API_ENDPOINTS.ORDERS.BASE,
+      { params }
+    );
     return data;
   },
   getAllOrders: async (params?: {

@@ -14,9 +14,11 @@ import {
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
+  AdminListShell,
   PortalPageHeader,
   PortalModal,
   PortalDataTable,
+  TablePagination,
   EmptyState,
   ConfirmDialog,
   ActionButtons,
@@ -68,6 +70,7 @@ export function AdminProductsView() {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedStorage, setSelectedStorage] = useState<'' | StorageType>('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [highlightedFields, setHighlightedFields] = useState<Record<string, boolean>>({});
@@ -129,6 +132,7 @@ export function AdminProductsView() {
       selectedStorage,
       debouncedSearch,
       page,
+      pageSize,
     ],
     queryFn: () =>
       productsApi.getAll({
@@ -137,7 +141,7 @@ export function AdminProductsView() {
         storageType: selectedStorage || undefined,
         search: debouncedSearch || undefined,
         page,
-        limit: 10,
+        limit: pageSize,
         lang: locale,
       }),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
@@ -210,6 +214,9 @@ export function AdminProductsView() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => productsApi.delete(id),
     onSuccess: () => {
+      if (products.length <= 1 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      }
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
       queryClient.invalidateQueries({ queryKey: ['home-products'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -587,97 +594,101 @@ export function AdminProductsView() {
 
   return (
     <PortalShell roleMode="ADMIN">
-      <div className="space-y-6">
-        <PortalPageHeader
-          badge={locale === 'en' ? 'Bilingual Product Catalog' : 'Danh Mục Sản Phẩm Song Ngữ'}
-          title={
-            locale === 'en'
-              ? 'Manage Cobi Bread Products'
-              : 'Quản Lý Sản Phẩm Bánh Cobi Bread'
-          }
-          description={
-            locale === 'en'
-              ? 'Configure VI/EN product names, quantity, storage temperature, shelf life, ingredients & nutrition facts.'
-              : 'Quản lý tên bánh VI/EN, số lượng, nhiệt độ bảo quản, khối lượng tịnh, thành phần và bảng dinh dưỡng.'
-          }
-          icon={<Package className="w-6 h-6" />}
-          actionLabel={locale === 'en' ? 'Add New Product' : 'Thêm sản phẩm mới'}
-          actionIcon={<Plus className="w-4 h-4" />}
-          onAction={openAddModal}
-        />
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={locale === 'en' ? 'Bilingual Product Catalog' : 'Danh Mục Sản Phẩm Song Ngữ'}
+            title={
+              locale === 'en'
+                ? 'Manage Cobi Bread Products'
+                : 'Quản Lý Sản Phẩm Bánh Cobi Bread'
+            }
+            description={
+              locale === 'en'
+                ? 'Configure VI/EN product names, quantity, storage temperature, shelf life, ingredients & nutrition facts.'
+                : 'Quản lý tên bánh VI/EN, số lượng, nhiệt độ bảo quản, khối lượng tịnh, thành phần và bảng dinh dưỡng.'
+            }
+            icon={<Package className="w-6 h-6" />}
+            actionLabel={locale === 'en' ? 'Add New Product' : 'Thêm sản phẩm mới'}
+            actionIcon={<Plus className="w-4 h-4" />}
+            onAction={openAddModal}
+          />
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: '' as const, label: locale === 'en' ? 'All Temps' : 'Tất cả bảo quản' },
+                { id: 'FRESH' as const, label: locale === 'en' ? 'Fresh 0-10°C' : 'Bánh tươi 0-10°C' },
+                {
+                  id: 'FROZEN' as const,
+                  label: locale === 'en' ? 'Frozen -18°C' : 'Đông lạnh -18°C',
+                },
+                { id: 'AMBIENT' as const, label: locale === 'en' ? 'Ambient' : 'Nhiệt độ thường' },
+              ].map((pill) => (
+                <button
+                  key={pill.id || 'ALL'}
+                  type="button"
+                  onClick={() => {
+                    setSelectedStorage(pill.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                    selectedStorage === pill.id
+                      ? 'bg-[#231812] text-white'
+                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
 
-        {/* Filter Pills + Shadcn Category Select + Debounced Search */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: '' as const, label: locale === 'en' ? 'All Temps' : 'Tất cả bảo quản' },
-              { id: 'FRESH' as const, label: locale === 'en' ? 'Fresh 0-10°C' : 'Bánh tươi 0-10°C' },
-              {
-                id: 'FROZEN' as const,
-                label: locale === 'en' ? 'Frozen -18°C' : 'Đông lạnh -18°C',
-              },
-              { id: 'AMBIENT' as const, label: locale === 'en' ? 'Ambient' : 'Nhiệt độ thường' },
-            ].map((pill) => (
-              <button
-                key={pill.id || 'ALL'}
-                type="button"
-                onClick={() => {
-                  setSelectedStorage(pill.id);
-                  setPage(1);
-                }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                  selectedStorage === pill.id
-                    ? 'bg-[#231812] text-white'
-                    : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-
-            <div className="w-52">
-              <Select
-                value={selectedCategory}
-                onValueChange={(val) => {
-                  setSelectedCategory(val);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger aria-label="Filter by category" className="h-9 bg-[#F8F7F4]">
-                  <SelectValue
-                    placeholder={locale === 'en' ? 'All Categories' : 'Tất cả danh mục'}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">
-                    {locale === 'en' ? 'All Categories' : 'Tất cả danh mục'}
-                  </SelectItem>
-                  {categories.map((c) => (
-                    <SelectItem key={c.id} value={c.slug}>
-                      {getLocalizedCategoryName(c, locale)}
+              <div className="w-full sm:w-52">
+                <Select
+                  value={selectedCategory}
+                  onValueChange={(val) => {
+                    setSelectedCategory(val);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger aria-label="Filter by category" className="h-9 bg-[#F8F7F4]">
+                    <SelectValue
+                      placeholder={locale === 'en' ? 'All Categories' : 'Tất cả danh mục'}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">
+                      {locale === 'en' ? 'All Categories' : 'Tất cả danh mục'}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.slug}>
+                        {getLocalizedCategoryName(c, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="relative w-full lg:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en' ? 'Search name or SKU...' : 'Tìm theo tên bánh hoặc mã SKU...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
             </div>
           </div>
-
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                locale === 'en' ? 'Search name or SKU...' : 'Tìm theo tên bánh hoặc mã SKU...'
-              }
-              className="h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-            />
-          </div>
-        </div>
-
-        {/* Products Data Table */}
+        }
+      >
         <PortalDataTable
+          fillHeight
+          stickyHeader
           columns={columns}
           data={products}
           keyExtractor={(p) => p.id}
@@ -699,36 +710,21 @@ export function AdminProductsView() {
             />
           }
           footer={
-            meta && meta.totalPages > 1 ? (
-              <div className="px-5 py-3.5 border-t border-stone-100 bg-[#F8F7F4] flex items-center justify-between text-xs">
-                <span className="text-stone-500">
-                  {locale === 'en'
-                    ? `Page ${meta.page} of ${meta.totalPages} (${meta.total} products)`
-                    : `Trang ${meta.page} / ${meta.totalPages} (${meta.total} sản phẩm)`}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    {locale === 'en' ? 'Prev' : 'Trước'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= meta.totalPages}
-                    onClick={() => setPage((prev) => Math.min(meta.totalPages, prev + 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    {locale === 'en' ? 'Next' : 'Sau'}
-                  </button>
-                </div>
-              </div>
-            ) : null
+            <TablePagination
+              currentPage={meta?.page ?? page}
+              totalItems={meta?.total ?? products.length}
+              pageSize={pageSize}
+              totalPagesOverride={meta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'products' : 'sản phẩm'}
+            />
           }
         />
-      </div>
+      </AdminListShell>
 
       {/* Delete Product ConfirmDialog */}
       <ConfirmDialog

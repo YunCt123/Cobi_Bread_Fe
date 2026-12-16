@@ -19,12 +19,14 @@ import {
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
+  AdminListShell,
   PortalPageHeader,
   PortalModal,
   ConfirmDialog,
   ActionButtons,
   EmptyState,
 } from '@/components/common';
+import { SCROLL_LOCK_TARGET_ATTR } from '@/hooks/useLockBodyScroll';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, ordersApi, inventoryApi } from '@/services';
 import { Branch, CreateBranchInput, Order, InventoryBatch } from '@/types';
@@ -274,72 +276,79 @@ export function AdminBranchesView() {
 
   return (
     <PortalShell roleMode="ADMIN">
-      <div className="space-y-6">
-        <PortalPageHeader
-          badge={locale === 'en' ? 'Nationwide Store Network' : 'Mạng Lưới Cửa Hàng Toàn Quốc'}
-          title={
-            locale === 'en'
-              ? 'Manage 5 Cobi Bread Branches'
-              : 'Quản Lý 5 Chi Nhánh Cobi Bread'
-          }
-          description={
-            locale === 'en'
-              ? 'Configure bilingual VI/EN store info, operating hours, hotline, Google Maps links, and live KPIs.'
-              : 'Cấu hình thông tin song ngữ VI/EN, giờ mở cửa, hotline, liên kết Google Maps và theo dõi Mini KPI.'
-          }
-          icon={<Store className="w-6 h-6" />}
-          actionLabel={locale === 'en' ? 'Add New Branch' : 'Thêm chi nhánh mới'}
-          actionIcon={<Plus className="w-4 h-4" />}
-          onAction={openAddModal}
-        />
-
-        {/* Filter & Search Bar */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setCityFilter('ALL')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                cityFilter === 'ALL'
-                  ? 'bg-[#231812] text-white'
-                  : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-              }`}
-            >
-              {locale === 'en' ? 'All Cities' : 'Tất cả khu vực'} ({branches.length})
-            </button>
-            {cities.map((city) => (
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={locale === 'en' ? 'Nationwide Store Network' : 'Mạng Lưới Cửa Hàng Toàn Quốc'}
+            title={
+              locale === 'en'
+                ? 'Manage 5 Cobi Bread Branches'
+                : 'Quản Lý 5 Chi Nhánh Cobi Bread'
+            }
+            description={
+              locale === 'en'
+                ? 'Configure bilingual VI/EN store info, operating hours, hotline, Google Maps links, and live KPIs.'
+                : 'Cấu hình thông tin song ngữ VI/EN, giờ mở cửa, hotline, liên kết Google Maps và theo dõi Mini KPI.'
+            }
+            icon={<Store className="w-6 h-6" />}
+            actionLabel={locale === 'en' ? 'Add New Branch' : 'Thêm chi nhánh mới'}
+            actionIcon={<Plus className="w-4 h-4" />}
+            onAction={openAddModal}
+          />
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
               <button
-                key={city}
                 type="button"
-                onClick={() => setCityFilter(city)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                  cityFilter === city
-                    ? 'bg-[#F37021] text-white'
+                onClick={() => setCityFilter('ALL')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  cityFilter === 'ALL'
+                    ? 'bg-[#231812] text-white'
                     : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
                 }`}
               >
-                {city}
+                {locale === 'en' ? 'All Cities' : 'Tất cả khu vực'} ({branches.length})
               </button>
-            ))}
-          </div>
+              {cities.map((city) => (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() => setCityFilter(city)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    cityFilter === city
+                      ? 'bg-[#F37021] text-white'
+                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                  }`}
+                >
+                  {city}
+                </button>
+              ))}
+            </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                locale === 'en'
-                  ? 'Search branch name, address, phone...'
-                  : 'Tìm tên chi nhánh, địa chỉ, SĐT...'
-              }
-              className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-            />
+            <div className="relative w-full sm:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en'
+                    ? 'Search branch name, address, phone...'
+                    : 'Tìm tên chi nhánh, địa chỉ, SĐT...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-
-        {/* Branches Cards Grid with Mini KPIs */}
+        }
+      >
+        <div
+          {...{ [SCROLL_LOCK_TARGET_ATTR]: 'portal-branches-grid' }}
+          className="admin-table-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 pb-1"
+        >
+          {/* Branches Cards Grid with Mini KPIs */}
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -506,7 +515,8 @@ export function AdminBranchesView() {
             })}
           </div>
         )}
-      </div>
+        </div>
+      </AdminListShell>
 
       {/* Add / Edit Branch Bilingual Modal */}
       <PortalModal

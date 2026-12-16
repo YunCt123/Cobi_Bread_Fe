@@ -69,7 +69,7 @@ export function PortalModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          'max-h-[85vh] min-w-[35%] flex flex-col p-0 overflow-hidden',
+          'max-h-[88dvh] min-w-[35%] flex flex-col p-0 overflow-hidden overscroll-contain',
           MAX_WIDTH_CLASSES[maxWidth]
         )}
       >
@@ -85,7 +85,9 @@ export function PortalModal({
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+          {children}
+        </div>
 
         {footer !== undefined ? (
           footer && (

@@ -1017,4 +1017,16 @@ export const en: Translations = {
     orderStatusUpdatedToast: 'Your order status was updated.',
     b2bUpdatedToast: 'Your B2B quote request was updated.',
   },
+  pagination: {
+    showingPrefix: 'Showing',
+    ofTotalSeparator: 'of',
+    prev: 'Prev',
+    next: 'Next',
+    navAriaLabel: 'Pagination navigation',
+    prevAriaLabel: 'Previous page',
+    nextAriaLabel: 'Next page',
+    pageAriaPrefix: 'Page',
+    perPage: 'Rows/page',
+    perPageAriaLabel: 'Choose rows per page',
+  },
 };

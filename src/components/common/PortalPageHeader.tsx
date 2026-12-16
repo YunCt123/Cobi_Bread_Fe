@@ -13,6 +13,7 @@ export interface PortalPageHeaderProps {
   actionIcon?: ReactNode;
   onAction?: () => void;
   rightSlot?: ReactNode;
+  compact?: boolean;
   className?: string;
 }
 
@@ -26,12 +27,14 @@ export function PortalPageHeader({
   actionIcon,
   onAction,
   rightSlot,
+  compact = false,
   className,
 }: PortalPageHeaderProps) {
   return (
     <div
       className={cn(
-        'bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4',
+        'bg-white rounded-2xl border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4',
+        compact ? 'px-4 py-3.5 sm:px-5 sm:py-4' : 'p-5 sm:p-6',
         className
       )}
     >
@@ -46,11 +49,15 @@ export function PortalPageHeader({
             {badgeExtra}
           </div>
         )}
-        <h1 className="text-xl sm:text-2xl font-extrabold text-[#231812] tracking-tight flex items-center gap-2">
+        <h1 className="text-lg sm:text-2xl font-extrabold text-[#231812] tracking-tight flex items-center gap-2">
           {icon && <span className="text-[#F37021] shrink-0">{icon}</span>}
           <span className="truncate">{title}</span>
         </h1>
-        {description && <p className="text-xs text-stone-500 leading-relaxed">{description}</p>}
+        {description && (
+          <p className="text-xs text-stone-500 leading-relaxed line-clamp-2 sm:line-clamp-none">
+            {description}
+          </p>
+        )}
       </div>
 
       {(rightSlot || (actionLabel && onAction)) && (

@@ -10,7 +10,40 @@ import type {
   ProductAvailability,
 } from '@/types/inventory';
 
+export interface InventoryBatchesMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    total: number;
+    inTransit: number;
+    available: number;
+    expired: number;
+    disposed: number;
+    nearExpiry: number;
+    urgent: number;
+    lowStock: number;
+  };
+}
+
 export const inventoryService = {
+  getBatchesPaged: async (params: {
+    branchId?: string;
+    status?: BatchStatus;
+    search?: string;
+    nearExpiryOnly?: boolean;
+    lowStockOnly?: boolean;
+    page: number;
+    limit: number;
+  }): Promise<{ data: InventoryBatch[]; meta: InventoryBatchesMeta }> => {
+    const { data } = await api.get<{
+      data: InventoryBatch[];
+      meta: InventoryBatchesMeta;
+    }>(API_ENDPOINTS.INVENTORY.BATCHES, { params });
+    return data;
+  },
+
   getBatches: async (params?: {
     branchId?: string;
     productId?: string;
