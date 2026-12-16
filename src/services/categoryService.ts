@@ -2,7 +2,26 @@ import { api } from '@/api/axios';
 import { API_ENDPOINTS } from '@/constants/apiEndpoints';
 import type { Category, CreateCategoryInput, UpdateCategoryInput } from '@/types/product';
 
+export interface CategoriesMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export const categoryService = {
+  getAllPaged: async (params: {
+    lang?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: Category[]; meta: CategoriesMeta }> => {
+    const { data } = await api.get<{ data: Category[]; meta: CategoriesMeta }>(
+      API_ENDPOINTS.CATEGORIES.BASE,
+      { params }
+    );
+    return data;
+  },
   getAll: async (lang?: string): Promise<Category[]> => {
     const { data } = await api.get<Category[] | { data?: Category[] }>(
       API_ENDPOINTS.CATEGORIES.BASE,

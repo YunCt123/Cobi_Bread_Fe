@@ -18,9 +18,11 @@ import {
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
+  AdminListShell,
   PortalPageHeader,
   PortalModal,
   PortalDataTable,
+  TablePagination,
   EmptyState,
   ConfirmDialog,
   ActionButtons,
@@ -50,6 +52,8 @@ export function AdminUsersView() {
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -66,7 +70,10 @@ export function AdminUsersView() {
   });
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchInput.trim().toLowerCase()), 250);
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim().toLowerCase());
+      setPage(1);
+    }, 250);
     return () => clearTimeout(t);
   }, [searchInput]);
 
@@ -88,44 +95,36 @@ export function AdminUsersView() {
   });
 
   const {
-    data: allUsers = [],
+    data: usersRes,
     isLoading,
     isFetching,
     refetch,
-  } = useQuery<User[]>({
-    queryKey: ['admin-users'],
-    queryFn: () => usersApi.getAll(),
+  } = useQuery({
+    queryKey: ['admin-users', roleTab, branchFilter, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      usersApi.getAllPaged({
+        role: roleTab === 'ALL' ? undefined : roleTab,
+        branchId: branchFilter === 'ALL' ? undefined : branchFilter,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
+      }),
     enabled: Boolean(isHydrated && currentUser?.role === 'ADMIN'),
+    placeholderData: (prev) => prev,
   });
+  const allUsers = usersRes?.data ?? [];
+  const usersMeta = usersRes?.meta;
 
-  const filteredUsers = useMemo(() => {
-    return allUsers.filter((u) => {
-      if (roleTab !== 'ALL' && u.role !== roleTab) return false;
-      if (branchFilter !== 'ALL') {
-        const userBranchId = u.branchId || u.branch?.id || '';
-        if (branchFilter === 'UNASSIGNED') {
-          if (userBranchId) return false;
-        } else if (userBranchId !== branchFilter) {
-          return false;
-        }
-      }
-      if (!debouncedSearch) return true;
-      const hay = `${u.fullName} ${u.email} ${u.phone || ''} ${u.role} ${
-        u.branch?.name || ''
-      }`.toLowerCase();
-      return hay.includes(debouncedSearch);
-    });
-  }, [allUsers, roleTab, branchFilter, debouncedSearch]);
+  const filteredUsers = allUsers;
+  const paginatedUsers = allUsers;
+  const safePage = usersMeta?.page ?? page;
 
-  const counts = useMemo(
-    () => ({
-      ALL: allUsers.length,
-      CUSTOMER: allUsers.filter((u) => u.role === 'CUSTOMER').length,
-      BRANCH_MANAGER: allUsers.filter((u) => u.role === 'BRANCH_MANAGER').length,
-      ADMIN: allUsers.filter((u) => u.role === 'ADMIN').length,
-    }),
-    [allUsers]
-  );
+  const counts = {
+    ALL: usersMeta?.roleCounts?.ALL ?? allUsers.length,
+    CUSTOMER: usersMeta?.roleCounts?.CUSTOMER ?? 0,
+    BRANCH_MANAGER: usersMeta?.roleCounts?.BRANCH_MANAGER ?? 0,
+    ADMIN: usersMeta?.roleCounts?.ADMIN ?? 0,
+  };
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateUserInput) => usersApi.create(payload),
@@ -422,125 +421,138 @@ export function AdminUsersView() {
 
   return (
     <PortalShell roleMode="ADMIN">
-      <div className="space-y-6">
-        <PortalPageHeader
-          badge={
-            locale === 'en' ? 'Identity & Access Management' : 'Quản Trị Người Dùng & Phân Quyền'
-          }
-          title={
-            locale === 'en'
-              ? 'Users, Branch Managers & Admins'
-              : 'Quản Lý Tài Khoản & Manager Chi Nhánh'
-          }
-          description={
-            locale === 'en'
-              ? 'Provision Branch Manager accounts assigned to each of the 5 stores and control access status from real backend data.'
-              : 'Tạo tài khoản Manager gán trực tiếp vào từng chi nhánh trong 5 cơ sở Cobi Bread, khóa/mở khóa và xóa tài khoản.'
-          }
-          icon={<Users className="w-6 h-6" />}
-          actionLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản mới'}
-          actionIcon={<UserPlus className="w-4 h-4" />}
-          onAction={openCreateManagerModal}
-          rightSlot={
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isFetching}
-              className="h-10 px-3.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-[#231812] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`}
-              />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-            </button>
-          }
-        />
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={
+              locale === 'en' ? 'Identity & Access Management' : 'Quản Trị Người Dùng & Phân Quyền'
+            }
+            title={
+              locale === 'en'
+                ? 'Users, Branch Managers & Admins'
+                : 'Quản Lý Tài Khoản & Manager Chi Nhánh'
+            }
+            description={
+              locale === 'en'
+                ? 'Provision Branch Manager accounts assigned to each of the 5 stores and control access status from real backend data.'
+                : 'Tạo tài khoản Manager gán trực tiếp vào từng chi nhánh trong 5 cơ sở Cobi Bread, khóa/mở khóa và xóa tài khoản.'
+            }
+            icon={<Users className="w-6 h-6" />}
+            actionLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản mới'}
+            actionIcon={<UserPlus className="w-4 h-4" />}
+            onAction={openCreateManagerModal}
+            rightSlot={
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isFetching}
+                className="h-10 px-3.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-[#231812] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`}
+                />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            }
+          />
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {[
+                  {
+                    id: 'ALL' as const,
+                    label: locale === 'en' ? 'All Users' : 'Tất cả',
+                    count: counts.ALL,
+                  },
+                  {
+                    id: 'CUSTOMER' as const,
+                    label: locale === 'en' ? 'Customers' : 'Khách hàng',
+                    count: counts.CUSTOMER,
+                  },
+                  {
+                    id: 'BRANCH_MANAGER' as const,
+                    label: locale === 'en' ? 'Branch Managers' : 'Manager chi nhánh',
+                    count: counts.BRANCH_MANAGER,
+                  },
+                  {
+                    id: 'ADMIN' as const,
+                    label: locale === 'en' ? 'Admins' : 'Admin',
+                    count: counts.ADMIN,
+                  },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setRoleTab(tab.id);
+                      setPage(1);
+                    }}
+                    className={`px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      roleTab === tab.id
+                        ? 'bg-[#231812] text-white'
+                        : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                    }`}
+                  >
+                    {tab.label} ({formatNumber(tab.count)})
+                  </button>
+                ))}
+              </div>
 
-        {/* Role Tabs + Branch Filter (Shadcn Select) + Search Input */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {[
-                {
-                  id: 'ALL' as const,
-                  label: locale === 'en' ? 'All Users' : 'Tất cả',
-                  count: counts.ALL,
-                },
-                {
-                  id: 'CUSTOMER' as const,
-                  label: locale === 'en' ? 'Customers' : 'Khách hàng',
-                  count: counts.CUSTOMER,
-                },
-                {
-                  id: 'BRANCH_MANAGER' as const,
-                  label: locale === 'en' ? 'Branch Managers' : 'Manager chi nhánh',
-                  count: counts.BRANCH_MANAGER,
-                },
-                {
-                  id: 'ADMIN' as const,
-                  label: locale === 'en' ? 'Admins' : 'Admin',
-                  count: counts.ADMIN,
-                },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setRoleTab(tab.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    roleTab === tab.id
-                      ? 'bg-[#231812] text-white'
-                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                  }`}
+              <div className="w-full sm:w-56">
+                <Select
+                  value={branchFilter}
+                  onValueChange={(val) => {
+                    setBranchFilter(val);
+                    setPage(1);
+                  }}
                 >
-                  {tab.label} ({formatNumber(tab.count)})
-                </button>
-              ))}
-            </div>
-
-            <div className="w-56">
-              <Select value={branchFilter} onValueChange={setBranchFilter}>
-                <SelectTrigger aria-label="Filter users by branch" className="h-9 bg-[#F8F7F4]">
-                  <SelectValue
-                    placeholder={
-                      locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh gán'
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">
-                    {locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh'}
-                  </SelectItem>
-                  <SelectItem value="UNASSIGNED">
-                    {locale === 'en' ? 'Unassigned / Non-branch' : 'Chưa gán chi nhánh'}
-                  </SelectItem>
-                  {branches.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {getLocalizedBranchName(b, locale)}
+                  <SelectTrigger aria-label="Filter users by branch" className="h-9 bg-[#F8F7F4]">
+                    <SelectValue
+                      placeholder={
+                        locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh gán'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">
+                      {locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh'}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                    <SelectItem value="UNASSIGNED">
+                      {locale === 'en' ? 'Unassigned / Non-branch' : 'Chưa gán chi nhánh'}
+                    </SelectItem>
+                    {branches.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {getLocalizedBranchName(b, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="relative w-full lg:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
             </div>
           </div>
-
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
-              }
-              className="h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-            />
-          </div>
-        </div>
-
-        {/* Users DataTable */}
+        }
+      >
         <PortalDataTable
+          fillHeight
+          stickyHeader
           columns={columns}
-          data={filteredUsers}
+          data={paginatedUsers}
           keyExtractor={(u) => u.id}
           isLoading={isLoading}
           loadingRows={5}
@@ -557,8 +569,22 @@ export function AdminUsersView() {
               }
             />
           }
+          footer={
+            <TablePagination
+              currentPage={safePage}
+              totalItems={usersMeta?.total ?? filteredUsers.length}
+              pageSize={pageSize}
+              totalPagesOverride={usersMeta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'users' : 'tài khoản'}
+            />
+          }
         />
-      </div>
+      </AdminListShell>
 
       {/* Create User Account Modal */}
       <PortalModal

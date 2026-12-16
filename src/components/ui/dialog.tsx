@@ -2,8 +2,10 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
@@ -13,6 +15,10 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/utils/cn';
 import { useMounted } from '@/hooks/useMounted';
+import {
+  SCROLL_LOCK_ALLOW_ATTR,
+  useLockBodyScroll,
+} from '@/hooks/useLockBodyScroll';
 
 interface DialogContextValue {
   open: boolean;
@@ -45,12 +51,15 @@ export function Dialog({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isOpen = open !== undefined ? open : internalOpen;
 
-  const handleOpenChange = (next: boolean) => {
-    if (open === undefined) {
-      setInternalOpen(next);
-    }
-    onOpenChange?.(next);
-  };
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (open === undefined) {
+        setInternalOpen(next);
+      }
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -61,16 +70,7 @@ export function Dialog({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  });
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen]);
+  }, [isOpen, handleOpenChange]);
 
   return (
     <DialogContext.Provider value={{ open: isOpen, onOpenChange: handleOpenChange }}>
@@ -141,19 +141,25 @@ export function DialogContent({
   ...props
 }: DialogContentProps) {
   const { open, onOpenChange } = useDialogContext();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useLockBodyScroll(open, dialogRef);
 
   if (!open) return null;
 
   return (
     <DialogPortal>
       <DialogOverlay />
-      <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 overflow-y-auto pointer-events-none">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-contain pointer-events-none">
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
+          {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            'pointer-events-auto relative z-[60] w-full max-w-lg rounded-3xl border border-black/10 bg-white p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150',
+            'pointer-events-auto relative z-[60] w-full max-w-lg max-h-[90dvh] rounded-3xl border border-black/10 bg-white p-6 shadow-2xl overscroll-contain outline-none animate-in fade-in zoom-in-95 duration-150',
             className
           )}
           {...props}

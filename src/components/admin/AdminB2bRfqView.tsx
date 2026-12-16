@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
+  AdminListShell,
   EmptyState,
   PortalDataTable,
   PortalModal,
   PortalPageHeader,
+  TablePagination,
   type DataTableColumn,
 } from '@/components/common';
 import {
@@ -32,7 +34,6 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from '@/components/ui/select';
 import { b2bRfqApi } from '@/services/b2bRfqService';
 import { useAuthStore } from '@/stores/auth.store';
@@ -92,6 +93,8 @@ export function AdminB2bRfqView() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | B2bRfqStatus>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedRfq, setSelectedRfq] = useState<B2bRfq | null>(null);
   const [draftStatus, setDraftStatus] = useState<B2bRfqStatus>('NEW');
   const [draftAdminNote, setDraftAdminNote] = useState('');
@@ -100,6 +103,7 @@ export function AdminB2bRfqView() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim().toLowerCase());
+      setPage(1);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
@@ -116,15 +120,24 @@ export function AdminB2bRfqView() {
   }, [isHydrated, user, router]);
 
   const {
-    data: rfqs = [],
+    data: rfqsRes,
     isLoading,
     isError,
     error,
-  } = useQuery<B2bRfq[]>({
-    queryKey: ['admin-b2b-rfq'],
-    queryFn: () => b2bRfqApi.getAll(),
+  } = useQuery({
+    queryKey: ['admin-b2b-rfq', statusFilter, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      b2bRfqApi.getAllPaged({
+        status: statusFilter === 'ALL' ? undefined : statusFilter,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
+      }),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
+    placeholderData: (prev) => prev,
   });
+  const rfqs = rfqsRes?.data ?? [];
+  const rfqsMeta = rfqsRes?.meta;
 
   useRealtimeEvent(
     [REALTIME_EVENTS.B2B_CREATED, REALTIME_EVENTS.B2B_UPDATED],
@@ -177,46 +190,19 @@ export function AdminB2bRfqView() {
     },
   });
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<'ALL' | B2bRfqStatus, number> = {
-      ALL: rfqs.length,
-      NEW: 0,
-      CONTACTED: 0,
-      QUOTED: 0,
-      WON: 0,
-      LOST: 0,
-      CANCELLED: 0,
-    };
-    for (const item of rfqs) {
-      if (item.status in counts) {
-        counts[item.status] += 1;
-      }
-    }
-    return counts;
-  }, [rfqs]);
+  const statusCounts: Record<'ALL' | B2bRfqStatus, number> = {
+    ALL: rfqsMeta?.statusCounts?.ALL ?? rfqs.length,
+    NEW: rfqsMeta?.statusCounts?.NEW ?? 0,
+    CONTACTED: rfqsMeta?.statusCounts?.CONTACTED ?? 0,
+    QUOTED: rfqsMeta?.statusCounts?.QUOTED ?? 0,
+    WON: rfqsMeta?.statusCounts?.WON ?? 0,
+    LOST: rfqsMeta?.statusCounts?.LOST ?? 0,
+    CANCELLED: rfqsMeta?.statusCounts?.CANCELLED ?? 0,
+  };
 
-  const filteredRfqs = useMemo(() => {
-    return rfqs.filter((item) => {
-      if (statusFilter !== 'ALL' && item.status !== statusFilter) {
-        return false;
-      }
-      if (!debouncedSearch) return true;
-      const haystack = [
-        item.rfqCode || '',
-        item.companyName,
-        item.contactName,
-        item.email,
-        item.phone,
-        item.businessType,
-        item.expectedVolume || '',
-        item.adminNote || '',
-        ...(item.productInterests || []),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(debouncedSearch);
-    });
-  }, [rfqs, statusFilter, debouncedSearch]);
+  const filteredRfqs = rfqs;
+  const paginatedRfqs = rfqs;
+  const safePage = rfqsMeta?.page ?? page;
 
   const getBusinessTypeLabel = (type: string) =>
     t.b2bRfq.businessTypes[type as BusinessType] || type;
@@ -251,7 +237,7 @@ export function AdminB2bRfqView() {
     {
       key: 'company',
       header: t.b2bRfq.colCompany,
-      className: 'px-4 py-3.5 min-w-[205px]',
+      className: 'px-3 py-3.5 min-w-[168px]',
       render: (row) => (
         <div className="space-y-1">
           <p className="font-bold text-[#231812]">{row.companyName}</p>
@@ -277,22 +263,22 @@ export function AdminB2bRfqView() {
     {
       key: 'contact',
       header: t.b2bRfq.colContact,
-      className: 'px-4 py-3.5 min-w-[195px]',
+      className: 'px-3 py-3.5 min-w-[164px]',
       render: (row) => (
         <div className="space-y-0.5 text-xs">
           <p className="font-bold text-[#231812]">{row.contactName}</p>
           <p className="text-stone-600 font-medium">{row.phone}</p>
-          <p className="text-stone-500 truncate max-w-[200px]">{row.email}</p>
+          <p className="text-stone-500 truncate max-w-[164px]" title={row.email}>{row.email}</p>
         </div>
       ),
     },
     {
       key: 'businessType',
       header: t.b2bRfq.colBusinessType,
-      className: 'px-4 py-3.5 whitespace-nowrap',
+      className: 'px-3 py-3.5 min-w-[132px]',
       render: (row) => (
         <span
-          className={`inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-bold ${getBusinessTypeBadgeStyle(row.businessType)}`}
+          className={`inline-flex items-center px-2 py-1 rounded-full border text-[11px] font-bold leading-tight ${getBusinessTypeBadgeStyle(row.businessType)}`}
         >
           {getBusinessTypeLabel(row.businessType)}
         </span>
@@ -301,13 +287,13 @@ export function AdminB2bRfqView() {
     {
       key: 'expectedVolume',
       header: t.b2bRfq.colVolume,
-      className: 'px-4 py-3.5 min-w-[150px] text-xs font-semibold text-[#231812]',
+      className: 'px-3 py-3.5 min-w-[118px] text-xs font-semibold text-[#231812]',
       render: (row) => row.expectedVolume || t.b2bRfq.notProvided,
     },
     {
       key: 'productInterests',
       header: t.b2bRfq.colProducts,
-      className: 'px-4 py-3.5 min-w-[200px]',
+      className: 'px-3 py-3.5 min-w-[168px]',
       render: (row) => {
         const items = row.productInterests || [];
         if (items.length === 0) {
@@ -335,7 +321,7 @@ export function AdminB2bRfqView() {
     {
       key: 'status',
       header: t.b2bRfq.colStatus,
-      className: 'px-4 py-3.5 w-[175px]',
+      className: 'px-3 py-3.5 w-[152px]',
       render: (row) => {
         const isRowUpdating = updatingId === row.id;
         return (
@@ -358,22 +344,16 @@ export function AdminB2bRfqView() {
             }}
           >
             <SelectTrigger
-              className={`!h-8 w-[160px] rounded-xl border text-xs font-bold px-2.5 ${STATUS_BADGE_STYLES[row.status]}`}
+              className={`!h-7 w-[140px] rounded-full border text-xs font-semibold px-2.5 shadow-none ${STATUS_BADGE_STYLES[row.status]}`}
             >
-              <div className="flex items-center gap-1.5 truncate">
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_COLORS[row.status]}`}
-                />
-                <SelectValue />
-              </div>
+              <span className="truncate">{t.b2bRfq.statuses[row.status]}</span>
             </SelectTrigger>
             <SelectContent>
               {RFQ_STATUSES.map((st) => (
                 <SelectItem key={st} value={st}>
-                  <span className="inline-flex items-center gap-2 font-semibold">
-                    <span
-                      className={`w-2 h-2 rounded-full ${STATUS_DOT_COLORS[st]}`}
-                    />
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE_STYLES[st]}`}
+                  >
                     {t.b2bRfq.statuses[st]}
                   </span>
                 </SelectItem>
@@ -386,14 +366,14 @@ export function AdminB2bRfqView() {
     {
       key: 'createdAt',
       header: t.b2bRfq.colCreatedAt,
-      className: 'px-4 py-3.5 whitespace-nowrap text-xs text-stone-500 font-medium',
+      className: 'px-3 py-3.5 whitespace-nowrap text-[11px] text-stone-500 font-medium',
       render: (row) => formatDateTime(row.createdAt, locale),
     },
     {
       key: 'actions',
       header: t.b2bRfq.colActions,
       headerClassName: 'text-right',
-      className: 'px-4 py-3.5 text-right whitespace-nowrap',
+      className: 'px-3 py-3.5 text-right whitespace-nowrap',
       render: (row) => (
         <button
           type="button"
@@ -411,76 +391,86 @@ export function AdminB2bRfqView() {
 
   return (
     <PortalShell roleMode="ADMIN">
-      <div className="space-y-6">
-        <PortalPageHeader
-          badge={t.b2bRfq.adminBadge}
-          title={t.b2bRfq.adminTitle}
-          description={t.b2bRfq.adminDesc}
-          icon={<Briefcase className="w-6 h-6" />}
-          rightSlot={
-            <div className="px-4 py-2 rounded-xl bg-[#FAF5EE] border border-[#EFE4D8] text-xs font-bold text-[#231812] whitespace-nowrap">
-              {formatNumber(filteredRfqs.length)} {t.b2bRfq.totalSuffix}
-            </div>
-          }
-        />
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={t.b2bRfq.adminBadge}
+            title={t.b2bRfq.adminTitle}
+            description={t.b2bRfq.adminDesc}
+            icon={<Briefcase className="w-6 h-6" />}
+            rightSlot={
+              <div className="px-4 py-2 rounded-xl bg-[#FAF5EE] border border-[#EFE4D8] text-xs font-bold text-[#231812] whitespace-nowrap">
+                {formatNumber(rfqsMeta?.total ?? filteredRfqs.length)} {t.b2bRfq.totalSuffix}
+              </div>
+            }
+          />
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 xl:pb-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition-colors cursor-pointer ${
+                  statusFilter === 'ALL'
+                    ? 'bg-[#231812] text-white border-[#231812]'
+                    : 'bg-[#F8F7F4] text-stone-600 border-transparent hover:border-stone-200'
+                }`}
+              >
+                {t.b2bRfq.filterAll} ({formatNumber(statusCounts.ALL)})
+              </button>
 
-        {/* Filter Tabs + Search */}
-        <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'bg-[#231812] text-white border-[#231812]'
-                  : 'bg-[#F8F7F4] text-stone-600 border-transparent hover:border-stone-200'
-              }`}
-            >
-              {t.b2bRfq.filterAll} ({formatNumber(statusCounts.ALL)})
-            </button>
-
-            {RFQ_STATUSES.map((st) => {
-              const active = statusFilter === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#F37021] text-white border-[#F37021]'
-                      : 'bg-[#F8F7F4] text-stone-600 border-transparent hover:border-stone-200'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      active ? 'bg-white' : STATUS_DOT_COLORS[st]
+              {RFQ_STATUSES.map((st) => {
+                const active = statusFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(st);
+                      setPage(1);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#F37021] text-white border-[#F37021]'
+                        : 'bg-[#F8F7F4] text-stone-600 border-transparent hover:border-stone-200'
                     }`}
-                  />
-                  <span>
-                    {t.b2bRfq.statuses[st]} ({formatNumber(statusCounts[st])})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        active ? 'bg-white' : STATUS_DOT_COLORS[st]
+                      }`}
+                    />
+                    <span>
+                      {t.b2bRfq.statuses[st]} ({formatNumber(statusCounts[st])})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="relative w-full xl:w-80">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={t.b2bRfq.searchPlaceholder}
-              className="h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-            />
+            <div className="relative w-full xl:w-80 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={t.b2bRfq.searchPlaceholder}
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
+            </div>
           </div>
-        </div>
-
-        {/* RFQ Table */}
+        }
+      >
         <PortalDataTable
+          fillHeight
+          stickyHeader
           columns={columns}
-          data={filteredRfqs}
+          data={paginatedRfqs}
           keyExtractor={(row) => row.id}
           isLoading={isLoading}
           loadingRows={6}
@@ -491,9 +481,24 @@ export function AdminB2bRfqView() {
               description={t.b2bRfq.emptyDesc}
             />
           }
+          footer={
+            <TablePagination
+              currentPage={safePage}
+              totalItems={rfqsMeta?.total ?? filteredRfqs.length}
+              pageSize={pageSize}
+              totalPagesOverride={rfqsMeta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'requests' : 'yêu cầu'}
+            />
+          }
         />
+      </AdminListShell>
 
-        {/* Detail & Client Reply Modal */}
+      {/* Detail & Client Reply Modal */}
         <PortalModal
           open={Boolean(selectedRfq)}
           onOpenChange={(open) => {
@@ -562,22 +567,18 @@ export function AdminB2bRfqView() {
                     onValueChange={(value) => setDraftStatus(value as B2bRfqStatus)}
                   >
                     <SelectTrigger
-                      className={`!h-9 w-full rounded-xl border text-xs font-bold ${STATUS_BADGE_STYLES[draftStatus]}`}
+                      className={`!h-9 w-full rounded-full border text-xs font-semibold px-3 shadow-none ${STATUS_BADGE_STYLES[draftStatus]}`}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full ${STATUS_DOT_COLORS[draftStatus]}`}
-                        />
-                        <SelectValue />
-                      </div>
+                      <span className="truncate">
+                        {t.b2bRfq.statuses[draftStatus]}
+                      </span>
                     </SelectTrigger>
                     <SelectContent>
                       {RFQ_STATUSES.map((st) => (
                         <SelectItem key={st} value={st}>
-                          <span className="inline-flex items-center gap-2 font-semibold">
-                            <span
-                              className={`w-2 h-2 rounded-full ${STATUS_DOT_COLORS[st]}`}
-                            />
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE_STYLES[st]}`}
+                          >
                             {t.b2bRfq.statuses[st]}
                           </span>
                         </SelectItem>
@@ -655,6 +656,47 @@ export function AdminB2bRfqView() {
                 </div>
               </div>
 
+              {/* Requested Specific Products (items from BE-2) */}
+              {selectedRfq.items && selectedRfq.items.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#4A3B32] flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-[#F37021]" />
+                    <span>
+                      {t.b2bQuote.rfqItemsHeading} ({selectedRfq.items.length})
+                    </span>
+                  </p>
+                  <div className="rounded-2xl border border-[#EFE4D8] bg-[#FDFBF7] divide-y divide-[#EFE4D8] overflow-hidden">
+                    {selectedRfq.items.map((item) => {
+                      const prodName = item.product
+                        ? locale === 'en' && item.product.nameEn
+                          ? item.product.nameEn
+                          : item.product.name
+                        : item.productId;
+                      return (
+                        <div
+                          key={item.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#231812] truncate">{prodName}</p>
+                            {item.product?.sku && (
+                              <span className="font-mono text-[11px] text-stone-500">
+                                SKU: {item.product.sku}
+                              </span>
+                            )}
+                          </div>
+                          {item.quantity ? (
+                            <span className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#B45309] font-extrabold tabular-nums shrink-0">
+                              × {formatNumber(item.quantity)} {t.b2bQuote.qtyUnitShort}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
               {/* Product Interests */}
               <div className="space-y-2">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-[#4A3B32] flex items-center gap-1.5">
@@ -711,7 +753,6 @@ export function AdminB2bRfqView() {
             </div>
           ) : null}
         </PortalModal>
-      </div>
     </PortalShell>
   );
 }

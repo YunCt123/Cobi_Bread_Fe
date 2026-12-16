@@ -11,6 +11,8 @@ import {
   Clock,
   Copy,
   CreditCard,
+  ExternalLink,
+  Loader2,
   MapPin,
   RefreshCw,
   RotateCcw,
@@ -73,6 +75,26 @@ export function AccountOrdersView() {
     'ALL' | 'PENDING' | 'ACTIVE' | 'DELIVERED' | 'CANCELLED'
   >('ALL');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+
+  const payVnpayMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.createVnpayPayment(orderId),
+    onMutate: (orderId) => setPayingOrderId(orderId),
+    onSuccess: (res) => {
+      if (res.paymentUrl && typeof window !== 'undefined') {
+        window.location.href = res.paymentUrl;
+      }
+    },
+    onError: (err: unknown) => {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 503) {
+        toast.info(t.vnpay.gatewayNotConfiguredHint);
+        return;
+      }
+      toast.error(getApiErrorMessage(err, t.vnpay.gatewayNotConfiguredHint));
+    },
+    onSettled: () => setPayingOrderId(null),
+  });
 
   const {
     data: orders = [],
@@ -393,6 +415,26 @@ export function AccountOrdersView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {/* VNPAY Pay Now button for unpaid BANK_TRANSFER orders */}
+                    {order.paymentMethod === 'BANK_TRANSFER' &&
+                      order.paymentStatus !== 'PAID' &&
+                      order.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          disabled={payingOrderId === order.id}
+                          onClick={() => payVnpayMutation.mutate(order.id)}
+                          className="px-4 py-2 rounded-xl bg-[#005BAA] hover:bg-[#004682] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                        >
+                          {payingOrderId === order.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CreditCard className="w-3.5 h-3.5" />
+                          )}
+                          <span>{t.vnpay.payNowBtn}</span>
+                          <ExternalLink className="w-3 h-3 opacity-80" />
+                        </button>
+                      )}
+
                     {/* Buy Again Button */}
                     <button
                       type="button"

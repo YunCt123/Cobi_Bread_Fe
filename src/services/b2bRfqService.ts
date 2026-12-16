@@ -9,6 +9,15 @@ import type {
 
 interface WrappedRfqListResponse {
   data?: B2bRfq[];
+  meta?: B2bRfqMeta;
+}
+
+export interface B2bRfqMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  statusCounts: Record<string, number>;
 }
 
 interface WrappedRfqItemResponse {
@@ -81,6 +90,28 @@ export const b2bRfqService = {
       { params }
     );
     return unwrapRfqList(data);
+  },
+
+  getAllPaged: async (params: {
+    status?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: B2bRfq[]; meta: B2bRfqMeta }> => {
+    const { data } = await api.get<WrappedRfqListResponse>(
+      API_ENDPOINTS.B2B_RFQ.BASE,
+      { params }
+    );
+    return {
+      data: unwrapRfqList(data),
+      meta: data.meta ?? {
+        total: unwrapRfqList(data).length,
+        page: params.page,
+        limit: params.limit,
+        totalPages: 1,
+        statusCounts: {},
+      },
+    };
   },
 
   updateStatus: async (
