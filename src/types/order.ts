@@ -68,6 +68,7 @@ export interface Order {
   deliveryType: DeliveryType;
   subtotal?: number;
   totalItems?: number;
+  shippingFee?: number;
   totalAmount: number;
   discountAmount?: number;
   shippingAddress: ShippingAddress;
@@ -146,6 +147,8 @@ export interface OrderPackingSlip {
   shippingAddress?: ShippingAddress;
   note?: string | null;
   subtotal?: number;
+  shippingFee?: number;
+  discountAmount?: number;
   totalAmount?: number;
   totalItems?: number;
   branch?: Order['branch'];

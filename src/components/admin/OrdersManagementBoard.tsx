@@ -2,6 +2,10 @@
 
 import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
+import {
+  formatOrderShippingFee,
+  getOrderMoneyBreakdown,
+} from '@/utils/orderBreakdown';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -79,19 +83,6 @@ const TIMELINE_STEPS: OrderStatus[] = [
   'SHIPPING',
   'DELIVERED',
 ];
-
-// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
-// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
-// (BE tính: totalAmount = subtotal - discount + shippingFee).
-function getOrderBreakdown(order: Order) {
-  const itemsSubtotal = (order.items ?? []).reduce(
-    (sum, it) => sum + it.quantity * it.unitPrice,
-    0,
-  );
-  const discount = order.discountAmount ?? 0;
-  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
-  return { itemsSubtotal, discount, shippingFee };
-}
 
 export default function OrdersManagementBoard({
   mode,
@@ -244,7 +235,7 @@ export default function OrdersManagementBoard({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selectedOrder]);
 
-  const selectedBreakdown = selectedOrder ? getOrderBreakdown(selectedOrder) : null;
+  const selectedBreakdown = selectedOrder ? getOrderMoneyBreakdown(selectedOrder) : null;
 
   // Fallback live stock lookup for selected order's branch when item.currentBranchRemainingQty is not returned
   const selectedOrderBranchId =
@@ -1151,11 +1142,11 @@ export default function OrdersManagementBoard({
                       {locale === 'en' ? 'Shipping fee' : 'Phí giao hàng'}
                     </span>
                     <span className="font-bold text-[#231812] tabular-nums">
-                      {selectedBreakdown.shippingFee > 0
-                        ? formatVND(selectedBreakdown.shippingFee)
-                        : locale === 'en'
-                        ? 'Free (Pickup)'
-                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                      {formatOrderShippingFee(
+                        selectedBreakdown.shippingFee,
+                        selectedOrder.deliveryType,
+                        locale
+                      )}
                     </span>
                   </div>
                   {selectedBreakdown.discount > 0 && (
