@@ -23,8 +23,10 @@ import {
   FileText, 
   ExternalLink, 
   Layers,
-  ClipboardList
+  ClipboardList,
+  Store
 } from 'lucide-react';
+import { RoleBadge } from '@/components/common/RoleBadge';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { useCartStore } from '@/stores/cart.store';
@@ -498,6 +500,12 @@ export function Header() {
                       {user.fullName.charAt(0).toUpperCase()}
                     </Link>
 
+                    {user.role === 'B2B' && (
+                      <Link href="/account/profile" className="hidden md:inline-flex">
+                        <RoleBadge role="B2B" compact />
+                      </Link>
+                    )}
+
                     {user.role === 'ADMIN' && (
                       <Link
                         href="/admin"
@@ -515,6 +523,16 @@ export function Header() {
                       >
                         <Building2 className="w-3.5 h-3.5 text-blue-400" />
                         <span className="hidden md:inline">{t.common.manager}</span>
+                      </Link>
+                    )}
+
+                    {user.role === 'STAFF' && (
+                      <Link
+                        href="/staff"
+                        className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold bg-[#231812] text-white hover:bg-black transition-colors"
+                      >
+                        <Store className="w-3.5 h-3.5 text-teal-400" />
+                        <span className="hidden md:inline">{t.roles.staffPortalBtn}</span>
                       </Link>
                     )}
 
@@ -610,7 +628,10 @@ export function Header() {
                       {user.fullName.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-[#231812] truncate">{user.fullName}</p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-sm font-bold text-[#231812] truncate">{user.fullName}</p>
+                        {user.role === 'B2B' && <RoleBadge role="B2B" compact />}
+                      </div>
                       <p className="text-[11px] text-stone-500 truncate">{user.email}</p>
                     </div>
                   </Link>
@@ -635,6 +656,17 @@ export function Header() {
                       >
                         <Building2 className="w-4 h-4 text-blue-400" />
                         <span>{t.common.manager}</span>
+                      </Link>
+                    )}
+
+                    {user.role === 'STAFF' && (
+                      <Link
+                        href="/staff"
+                        onClick={() => setIsMobileMenuOpen(false)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-[#231812] text-white"
+                      >
+                        <Store className="w-4 h-4 text-teal-400" />
+                        <span>{t.roles.staffPortalBtn}</span>
                       </Link>
                     )}
 

@@ -11,7 +11,7 @@ export type OrderStatus =
 
 export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER';
 
-export type PaymentMethod = ActivePaymentMethod | 'VNPAY' | 'MOMO';
+export type PaymentMethod = ActivePaymentMethod | 'CASH' | 'VNPAY' | 'MOMO';
 
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED';
 

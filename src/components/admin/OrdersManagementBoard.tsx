@@ -60,7 +60,7 @@ import {
 } from '@/i18n';
 
 interface OrdersManagementBoardProps {
-  mode: 'ADMIN' | 'MANAGER';
+  mode: 'ADMIN' | 'MANAGER' | 'STAFF';
   branchName?: string | null;
 }
 
@@ -92,7 +92,9 @@ export default function OrdersManagementBoard({
   const { user } = useAuthStore();
   const { t, locale } = useTranslation();
 
-  const isManagerRole = mode === 'MANAGER' || user?.role === 'BRANCH_MANAGER';
+  const isStaffRole = mode === 'STAFF' || user?.role === 'STAFF';
+  const isManagerRole =
+    isStaffRole || mode === 'MANAGER' || user?.role === 'BRANCH_MANAGER';
   const managerBranchId = user?.branchId || undefined;
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
@@ -145,7 +147,7 @@ export default function OrdersManagementBoard({
   } = useQuery({
     queryKey: [
       'portal-orders',
-      isManagerRole ? 'MANAGER' : 'ADMIN',
+      isStaffRole ? 'STAFF' : isManagerRole ? 'MANAGER' : 'ADMIN',
       effectiveQueryBranchId || 'ALL',
       activeTab,
       debouncedSearch,
@@ -645,7 +647,15 @@ export default function OrdersManagementBoard({
         header={
           <PortalPageHeader
             compact
-            badge={!isManagerRole ? 'HQ Order Center' : 'Branch Fulfillment'}
+            badge={
+              !isManagerRole
+                ? 'HQ Order Center'
+                : isStaffRole
+                ? locale === 'en'
+                  ? 'Branch Counter Orders'
+                  : 'Đơn Hàng Chi Nhánh (Nhân Viên)'
+                : 'Branch Fulfillment'
+            }
             badgeExtra={
               <>
                 {isManagerRole && resolvedBranchName && (

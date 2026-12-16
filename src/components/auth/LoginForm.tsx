@@ -24,6 +24,7 @@ import { authApi } from '@/services/authService';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTranslation } from '@/hooks/useTranslation';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { getDefaultHomeRouteForRole } from '@/utils/roleRouting';
 
 const DEMO_ACCOUNTS = [
   {
@@ -68,13 +69,9 @@ export function LoginForm() {
       const res = await authApi.login({ email, password });
       setAuth(res.user, res.accessToken || '');
 
-      if (res.user.role === 'ADMIN') {
-        router.push('/admin');
-      } else if (res.user.role === 'BRANCH_MANAGER') {
-        router.push('/manager');
-      } else {
-        router.push('/');
-      }
+      router.push(
+        getDefaultHomeRouteForRole(res.user.role, Boolean(res.user.mustChangePassword))
+      );
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string | string[] } } };
       const msg = axiosErr.response?.data?.message;

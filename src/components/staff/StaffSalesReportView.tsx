@@ -1,0 +1,372 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Banknote,
+  BarChart3,
+  Building2,
+  Calendar,
+  CreditCard,
+  Package,
+  Receipt,
+  RefreshCw,
+} from 'lucide-react';
+import { staffApi } from '@/services';
+import { useAuthStore } from '@/stores';
+import { getLocalizedBranchName, useTranslation } from '@/i18n';
+import {
+  EmptyState,
+  PortalDataTable,
+  PortalPageHeader,
+  RoleBadge,
+  type DataTableColumn,
+} from '@/components/common';
+import { formatCurrencyVND, formatNumber } from '@/utils/format';
+import { REALTIME_EVENTS } from '@/lib/socket';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import type { StaffSalesReportProduct } from '@/types';
+
+function formatDateYmdVn(date: Date): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(date);
+}
+
+function getDaysAgoYmd(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return formatDateYmdVn(d);
+}
+
+function getMonthStartYmd(): string {
+  const today = formatDateYmdVn(new Date());
+  return `${today.slice(0, 8)}01`;
+}
+
+export function StaffSalesReportView() {
+  const { t, locale } = useTranslation();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const todayYmd = useMemo(() => formatDateYmdVn(new Date()), []);
+
+  const [mode, setMode] = useState<'SINGLE' | 'RANGE'>('SINGLE');
+  const [singleDate, setSingleDate] = useState(todayYmd);
+  const [fromDate, setFromDate] = useState(getDaysAgoYmd(6));
+  const [toDate, setToDate] = useState(todayYmd);
+
+  const queryParams = useMemo(() => {
+    if (mode === 'SINGLE') {
+      return { date: singleDate || todayYmd };
+    }
+    return {
+      from: fromDate || todayYmd,
+      to: toDate || todayYmd,
+    };
+  }, [mode, singleDate, fromDate, toDate, todayYmd]);
+
+  const { data: report, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['staff-sales-report', queryParams],
+    queryFn: () => staffApi.getSalesReport(queryParams),
+    staleTime: 15_000,
+  });
+
+  useRealtimeEvent(
+    [REALTIME_EVENTS.ORDER_CREATED, REALTIME_EVENTS.ORDER_UPDATED],
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['staff-sales-report'] });
+    }
+  );
+
+  const productsSold = report?.productsSold ?? [];
+  const summary = report?.summary;
+  const cashBreakdown = summary?.paymentMethodBreakdown?.CASH ?? { orders: 0, revenue: 0 };
+  const bankBreakdown = summary?.paymentMethodBreakdown?.BANK_TRANSFER ?? {
+    orders: 0,
+    revenue: 0,
+  };
+
+  const branchDisplayName = user?.branch
+    ? getLocalizedBranchName(user.branch, locale)
+    : locale === 'en'
+    ? 'Assigned Branch'
+    : 'Chi nhánh trực thuộc';
+
+  const columns: DataTableColumn<StaffSalesReportProduct>[] = useMemo(
+    () => [
+      {
+        key: 'idx',
+        header: '#',
+        className: 'w-12 text-center font-mono text-stone-400',
+        render: (_, index) => index + 1,
+      },
+      {
+        key: 'product',
+        header: locale === 'en' ? 'Product / SKU' : 'Sản phẩm / SKU',
+        render: (row) => {
+          const title =
+            locale === 'en' && row.nameEn
+              ? row.nameEn
+              : row.productName || row.name || row.productId;
+          return (
+            <div>
+              <p className="font-bold text-[#231812]">{title}</p>
+              {row.sku && (
+                <p className="text-[11px] font-mono text-stone-400">{row.sku}</p>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'quantity',
+        header: locale === 'en' ? 'Units Sold' : 'Số lượng đã bán',
+        className: 'text-right font-bold tabular-nums text-[#231812]',
+        render: (row) => formatNumber(Number(row.quantitySold ?? row.quantity ?? 0)),
+      },
+      {
+        key: 'revenue',
+        header: locale === 'en' ? 'Revenue' : 'Doanh thu',
+        className: 'text-right font-extrabold tabular-nums text-[#F37021]',
+        render: (row) =>
+          formatCurrencyVND(Number(row.revenue ?? row.totalRevenue ?? 0), locale),
+      },
+    ],
+    [locale]
+  );
+
+  const applyPresetToday = () => {
+    setMode('SINGLE');
+    setSingleDate(todayYmd);
+  };
+
+  const applyPreset7d = () => {
+    setMode('RANGE');
+    setFromDate(getDaysAgoYmd(6));
+    setToDate(todayYmd);
+  };
+
+  const applyPresetMonth = () => {
+    setMode('RANGE');
+    setFromDate(getMonthStartYmd());
+    setToDate(todayYmd);
+  };
+
+  return (
+    <div className="space-y-4">
+      <PortalPageHeader
+        compact
+        badge={t.staffPortal.salesBadge}
+        badgeExtra={
+          <div className="flex items-center gap-2 flex-wrap">
+            <RoleBadge role="STAFF" compact />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-bold">
+              <Building2 className="w-3 h-3 text-[#F37021]" />
+              {branchDisplayName}
+            </span>
+          </div>
+        }
+        title={t.staffPortal.salesTitle}
+        description={t.staffPortal.salesDesc}
+        icon={<BarChart3 className="w-5 h-5" />}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+            <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+          </button>
+        }
+      />
+
+      {/* Date Filter Bar */}
+      <div className="bg-white rounded-2xl border border-black/5 p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-stone-100 p-1">
+            <button
+              type="button"
+              onClick={() => setMode('SINGLE')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                mode === 'SINGLE'
+                  ? 'bg-[#231812] text-white'
+                  : 'text-stone-600 hover:text-[#231812]'
+              }`}
+            >
+              {t.staffPortal.salesModeSingle}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('RANGE')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                mode === 'RANGE'
+                  ? 'bg-[#231812] text-white'
+                  : 'text-stone-600 hover:text-[#231812]'
+              }`}
+            >
+              {t.staffPortal.salesModeRange}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === 'SINGLE' ? (
+              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
+                <input
+                  type="date"
+                  value={singleDate}
+                  max={todayYmd}
+                  onChange={(e) => setSingleDate(e.target.value)}
+                  className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                />
+              </label>
+            ) : (
+              <>
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                  <span>{locale === 'en' ? 'From' : 'Từ'}</span>
+                  <input
+                    type="date"
+                    value={fromDate}
+                    max={toDate || todayYmd}
+                    onChange={(e) => setFromDate(e.target.value)}
+                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                  <span>{locale === 'en' ? 'To' : 'Đến'}</span>
+                  <input
+                    type="date"
+                    value={toDate}
+                    min={fromDate}
+                    max={todayYmd}
+                    onChange={(e) => setToDate(e.target.value)}
+                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={applyPresetToday}
+            className="h-8 px-3 rounded-lg bg-orange-50 text-[#F37021] hover:bg-orange-100 text-xs font-bold cursor-pointer"
+          >
+            {t.staffPortal.salesPresetToday}
+          </button>
+          <button
+            type="button"
+            onClick={applyPreset7d}
+            className="h-8 px-3 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 text-xs font-bold cursor-pointer"
+          >
+            {t.staffPortal.salesPreset7d}
+          </button>
+          <button
+            type="button"
+            onClick={applyPresetMonth}
+            className="h-8 px-3 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 text-xs font-bold cursor-pointer"
+          >
+            {t.staffPortal.salesPresetMonth}
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="bg-white rounded-2xl border border-black/5 p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+            <span>{t.staffPortal.salesTotalRevenue}</span>
+            <Banknote className="w-4 h-4 text-[#F37021]" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+            {formatCurrencyVND(summary?.totalRevenue ?? 0, locale)}
+          </p>
+          {report?.range && (
+            <p className="mt-1 text-[11px] text-stone-400 font-mono">
+              {report.range.from === report.range.to
+                ? report.range.from
+                : `${report.range.from} → ${report.range.to}`}
+            </p>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-black/5 p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+            <span>{t.staffPortal.salesTotalOrders}</span>
+            <Receipt className="w-4 h-4 text-sky-600" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+            {formatNumber(summary?.totalOrders ?? 0)}
+          </p>
+          <p className="mt-1 text-[11px] text-stone-400">
+            {locale === 'en' ? 'Completed counter orders' : 'Đơn bán hàng hoàn tất'}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-black/5 p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+            <span>{t.staffPortal.salesTotalItems}</span>
+            <Package className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+            {formatNumber(summary?.totalItemsSold ?? 0)}
+          </p>
+          <p className="mt-1 text-[11px] text-stone-400">
+            {formatNumber(productsSold.length)}{' '}
+            {locale === 'en' ? 'distinct SKUs' : 'dòng bánh khác nhau'}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-black/5 p-4 shadow-2xs space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+            <span>{t.staffPortal.salesPaymentSplit}</span>
+            <CreditCard className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="flex items-center justify-between text-xs pt-1">
+            <span className="font-semibold text-emerald-700">
+              {locale === 'en' ? 'Cash' : 'Tiền mặt'} ({cashBreakdown.orders})
+            </span>
+            <span className="font-extrabold text-[#231812] tabular-nums">
+              {formatCurrencyVND(cashBreakdown.revenue, locale)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-sky-700">
+              {locale === 'en' ? 'Bank' : 'Chuyển khoản'} ({bankBreakdown.orders})
+            </span>
+            <span className="font-extrabold text-[#231812] tabular-nums">
+              {formatCurrencyVND(bankBreakdown.revenue, locale)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Products Sold Table */}
+      <PortalDataTable
+        columns={columns}
+        data={productsSold}
+        keyExtractor={(row, idx) => `${row.productId}-${idx}`}
+        isLoading={isLoading}
+        emptyState={
+          <div className="bg-white rounded-2xl border border-black/5 p-8">
+            <EmptyState
+              icon={<BarChart3 className="w-8 h-8" />}
+              title={t.staffPortal.salesEmptyTitle}
+              description={t.staffPortal.salesEmptyDesc}
+            />
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+export default StaffSalesReportView;

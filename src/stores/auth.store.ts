@@ -6,6 +6,15 @@ import type { User } from '@/types';
 export const COOKIE_TOKEN_KEY = 'cobi_access_token';
 export const COOKIE_ROLE_KEY = 'cobi_user_role';
 export const COOKIE_USER_KEY = 'cobi_user';
+export const COOKIE_MUST_CHANGE_PASSWORD_KEY = 'cobi_must_change_password';
+
+function syncMustChangePasswordCookie(mustChange?: boolean) {
+  if (mustChange) {
+    Cookies.set(COOKIE_MUST_CHANGE_PASSWORD_KEY, '1', { expires: 7, path: '/' });
+  } else {
+    Cookies.remove(COOKIE_MUST_CHANGE_PASSWORD_KEY, { path: '/' });
+  }
+}
 
 interface AuthState {
   user: User | null;
@@ -38,6 +47,7 @@ export const useAuthStore = create<AuthState>()(
         Cookies.set(COOKIE_TOKEN_KEY, accessToken, { expires: 7, path: '/' });
         Cookies.set(COOKIE_ROLE_KEY, user.role, { expires: 7, path: '/' });
         Cookies.set(COOKIE_USER_KEY, JSON.stringify(user), { expires: 7, path: '/' });
+        syncMustChangePasswordCookie(user.mustChangePassword);
 
         set({
           user,
@@ -55,6 +65,7 @@ export const useAuthStore = create<AuthState>()(
         if (newUser.role) {
           Cookies.set(COOKIE_ROLE_KEY, newUser.role, { expires: 7, path: '/' });
         }
+        syncMustChangePasswordCookie(newUser.mustChangePassword);
         set({ user: newUser });
       },
 
@@ -62,6 +73,7 @@ export const useAuthStore = create<AuthState>()(
         Cookies.remove(COOKIE_TOKEN_KEY, { path: '/' });
         Cookies.remove(COOKIE_ROLE_KEY, { path: '/' });
         Cookies.remove(COOKIE_USER_KEY, { path: '/' });
+        Cookies.remove(COOKIE_MUST_CHANGE_PASSWORD_KEY, { path: '/' });
 
         set({
           user: null,
@@ -93,6 +105,7 @@ export const useAuthStore = create<AuthState>()(
             Cookies.set(COOKIE_TOKEN_KEY, state.accessToken, { expires: 7, path: '/' });
             Cookies.set(COOKIE_ROLE_KEY, state.user.role, { expires: 7, path: '/' });
             Cookies.set(COOKIE_USER_KEY, JSON.stringify(state.user), { expires: 7, path: '/' });
+            syncMustChangePasswordCookie(state.user.mustChangePassword);
           }
         }
       },

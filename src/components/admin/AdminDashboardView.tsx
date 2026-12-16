@@ -667,7 +667,12 @@ export function AdminDashboardView() {
                       key={pm.method}
                       className="px-2.5 py-1 rounded-full bg-[#F8F7F4] border border-stone-200 text-[11px] font-bold text-[#231812] tabular-nums"
                     >
-                      {pm.method}: {formatNumber(pm.count)}
+                      {pm.method === 'BANK_TRANSFER'
+                        ? locale === 'en'
+                          ? 'Bank transfer'
+                          : 'Chuyển khoản'
+                        : pm.method}
+                      : {formatNumber(pm.count)}
                     </span>
                   ))}
                 </div>
@@ -760,7 +765,10 @@ export function AdminDashboardView() {
                     key={st.status}
                     className="px-2.5 py-0.5 rounded-full bg-stone-100 text-[#231812] font-bold tabular-nums"
                   >
-                    {st.status}: {formatNumber(st.count)}
+                    {t.ordersPage.statuses[
+                      st.status as keyof typeof t.ordersPage.statuses
+                    ] ?? st.status}
+                    : {formatNumber(st.count)}
                   </span>
                 ))}
               </div>

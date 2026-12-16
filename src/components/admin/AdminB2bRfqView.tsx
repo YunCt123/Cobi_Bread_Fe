@@ -8,7 +8,10 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  CheckCircle2,
+  Copy,
   Eye,
+  KeyRound,
   Loader2,
   Mail,
   MessageSquareQuote,
@@ -41,11 +44,13 @@ import { useTranslation } from '@/i18n';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatDateTime, formatNumber } from '@/utils/format';
 import type {
+  ApproveB2bRfqResponse,
   B2bRfq,
   B2bRfqStatus,
   BusinessType,
   UpdateB2bRfqStatusInput,
 } from '@/types';
+import { getDefaultHomeRouteForRole } from '@/utils/roleRouting';
 import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
@@ -99,6 +104,7 @@ export function AdminB2bRfqView() {
   const [draftStatus, setDraftStatus] = useState<B2bRfqStatus>('NEW');
   const [draftAdminNote, setDraftAdminNote] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [approveResult, setApproveResult] = useState<ApproveB2bRfqResponse | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -115,7 +121,9 @@ export function AdminB2bRfqView() {
       return;
     }
     if (user.role !== 'ADMIN') {
-      router.push(user.role === 'BRANCH_MANAGER' ? '/manager' : '/');
+      router.push(
+        getDefaultHomeRouteForRole(user.role, Boolean(user.mustChangePassword))
+      );
     }
   }, [isHydrated, user, router]);
 
@@ -190,6 +198,33 @@ export function AdminB2bRfqView() {
     },
   });
 
+  const approveMutation = useMutation({
+    mutationFn: ({ id, adminNote }: { id: string; adminNote?: string }) =>
+      b2bRfqApi.approve(id, { adminNote }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-b2b-rfq'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      setApproveResult(res);
+      const updatedRfq = res.rfq ?? res.data;
+      setSelectedRfq((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(updatedRfq || {}),
+              status: updatedRfq?.status ?? 'WON',
+              adminNote:
+                updatedRfq?.adminNote ?? (draftAdminNote.trim() || prev.adminNote),
+            }
+          : prev
+      );
+      setDraftStatus(updatedRfq?.status ?? 'WON');
+      toast.success(t.staffPortal.b2bApproveSuccess);
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, t.b2bRfq.statusUpdateError));
+    },
+  });
+
   const statusCounts: Record<'ALL' | B2bRfqStatus, number> = {
     ALL: rfqsMeta?.statusCounts?.ALL ?? rfqs.length,
     NEW: rfqsMeta?.statusCounts?.NEW ?? 0,
@@ -215,11 +250,13 @@ export function AdminB2bRfqView() {
     setSelectedRfq(row);
     setDraftStatus(row.status);
     setDraftAdminNote(row.adminNote || '');
+    setApproveResult(null);
   };
 
   const handleCloseDetail = () => {
-    if (updatingId) return;
+    if (updatingId || approveMutation.isPending) return;
     setSelectedRfq(null);
+    setApproveResult(null);
   };
 
   const handleSaveModal = () => {
@@ -387,7 +424,24 @@ export function AdminB2bRfqView() {
     },
   ];
 
-  const isModalSaving = Boolean(selectedRfq && updatingId === selectedRfq.id);
+  const isModalSaving = Boolean(
+    (selectedRfq && updatingId === selectedRfq.id) || approveMutation.isPending
+  );
+  const canApproveRfq = Boolean(
+    selectedRfq &&
+      selectedRfq.status !== 'WON' &&
+      selectedRfq.status !== 'CANCELLED'
+  );
+  const approvedEmail =
+    approveResult?.account?.email ??
+    approveResult?.user?.email ??
+    selectedRfq?.email;
+  const approvedTempPassword =
+    approveResult?.account?.tempPassword ?? approveResult?.tempPassword;
+  const approvedTempExpiry =
+    approveResult?.account?.tempPasswordExpiresAt ??
+    approveResult?.user?.tempPasswordExpiresAt ??
+    approveResult?.tempPasswordExpiresAt;
 
   return (
     <PortalShell roleMode="ADMIN">
@@ -509,37 +563,111 @@ export function AdminB2bRfqView() {
           icon={<Briefcase className="w-5 h-5" />}
           maxWidth="2xl"
           footer={
-            <div className="flex items-center justify-end gap-2.5 w-full">
-              <button
-                type="button"
-                disabled={isModalSaving}
-                onClick={handleCloseDetail}
-                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 hover:bg-stone-50 transition-colors cursor-pointer"
-              >
-                {t.b2bRfq.closeBtn}
-              </button>
-              <button
-                type="button"
-                disabled={isModalSaving}
-                onClick={handleSaveModal}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
-              >
-                {isModalSaving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {isModalSaving
-                    ? t.b2bRfq.savingChangesBtn
-                    : t.b2bRfq.saveChangesBtn}
-                </span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
+              <div>
+                {canApproveRfq && selectedRfq ? (
+                  <button
+                    type="button"
+                    disabled={isModalSaving}
+                    onClick={() =>
+                      approveMutation.mutate({
+                        id: selectedRfq.id,
+                        adminNote: draftAdminNote.trim() || undefined,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    {approveMutation.isPending ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {approveMutation.isPending
+                        ? t.staffPortal.b2bApprovingBtn
+                        : t.staffPortal.b2bApproveBtn}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isModalSaving}
+                  onClick={handleCloseDetail}
+                  className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 hover:bg-stone-50 transition-colors cursor-pointer"
+                >
+                  {t.b2bRfq.closeBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={isModalSaving}
+                  onClick={handleSaveModal}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {isModalSaving && !approveMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isModalSaving && !approveMutation.isPending
+                      ? t.b2bRfq.savingChangesBtn
+                      : t.b2bRfq.saveChangesBtn}
+                  </span>
+                </button>
+              </div>
             </div>
           }
         >
           {selectedRfq ? (
             <div className="space-y-5">
+              {approveResult ? (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2 text-xs text-emerald-950">
+                  <div className="flex items-center gap-2 font-extrabold text-emerald-800">
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    <span>{t.staffPortal.b2bApproveResultTitle}</span>
+                  </div>
+                  <div className="space-y-1">
+                    {approvedEmail && (
+                      <p>
+                        Email: <strong className="font-mono">{approvedEmail}</strong>
+                      </p>
+                    )}
+                    {approvedTempPassword && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{t.staffPortal.b2bTempPasswordLabel}</span>
+                        <code className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 font-mono font-black text-emerald-900">
+                          {approvedTempPassword}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(approvedTempPassword);
+                            toast.success(
+                              locale === 'en'
+                                ? 'Temporary password copied!'
+                                : 'Đã sao chép mật khẩu tạm!'
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-700 text-white font-bold hover:bg-emerald-800 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>{locale === 'en' ? 'Copy' : 'Sao chép'}</span>
+                        </button>
+                      </div>
+                    )}
+                    {approvedTempExpiry && (
+                      <p className="text-[11px] text-emerald-700">
+                        {t.changePassword.tempExpiryPrefix}{' '}
+                        <strong>{formatDateTime(approvedTempExpiry, locale)}</strong>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
               {/* Header highlight */}
               <div className="p-4 rounded-2xl bg-[#FAF5EE] border border-[#EFE4D8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">

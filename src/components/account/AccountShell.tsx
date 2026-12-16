@@ -8,6 +8,7 @@ import {
   Briefcase,
   ChevronRight,
   ClipboardList,
+  KeyRound,
   Loader2,
   LogOut,
   MapPin,
@@ -15,6 +16,7 @@ import {
   Store,
   User as UserIcon,
 } from 'lucide-react';
+import { RoleBadge } from '@/components/common/RoleBadge';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { useMounted } from '@/hooks/useMounted';
@@ -77,6 +79,11 @@ export function AccountShell({ children }: AccountShellProps) {
       label: t.accountCenter.navB2bRequests,
       icon: <Briefcase className="w-4 h-4" />,
     },
+    {
+      href: '/change-password',
+      label: t.changePassword.title,
+      icon: <KeyRound className="w-4 h-4" />,
+    },
   ];
 
   const activeNav = navItems.find((item) => pathname?.startsWith(item.href)) || navItems[2];
@@ -102,9 +109,12 @@ export function AccountShell({ children }: AccountShellProps) {
               {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'C'}
             </div>
             <div className="min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[#F37021]">
-                {t.accountCenter.eyebrow}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-[#F37021]">
+                  {t.accountCenter.eyebrow}
+                </span>
+                <RoleBadge role={user.role} compact />
+              </div>
               <h1 className="font-display text-xl sm:text-2xl font-bold text-[#231812] truncate">
                 {user.fullName}
               </h1>

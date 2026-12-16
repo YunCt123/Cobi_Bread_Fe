@@ -40,7 +40,28 @@ api.interceptors.response.use(
       const isProtectedPath =
         currentPath.startsWith('/admin') ||
         currentPath.startsWith('/manager') ||
-        currentPath.startsWith('/account');
+        currentPath.startsWith('/staff') ||
+        currentPath.startsWith('/account') ||
+        currentPath.startsWith('/change-password');
+
+      const errorData = error?.response?.data as
+        | { code?: string; mustChangePassword?: boolean; message?: string | string[] }
+        | undefined;
+      const isMustChangePasswordBlock =
+        status === 403 &&
+        !reqUrl.includes('/auth/change-password') &&
+        (errorData?.mustChangePassword === true ||
+          errorData?.code === 'MUST_CHANGE_PASSWORD' ||
+          String(errorData?.message || '')
+            .toLowerCase()
+            .includes('mustchangepassword') ||
+          String(errorData?.message || '')
+            .toLowerCase()
+            .includes('đổi mật khẩu'));
+
+      if (isMustChangePasswordBlock && useAuthStore.getState().user) {
+        useAuthStore.getState().updateUser({ mustChangePassword: true });
+      }
 
       if (status === 401 && !isAuthEndpoint) {
         const hadToken = Boolean(useAuthStore.getState().accessToken);

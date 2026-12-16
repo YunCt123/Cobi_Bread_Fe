@@ -8,5 +8,6 @@ export * from './orderService';
 export * from './userService';
 export * from './analyticsService';
 export * from './b2bRfqService';
+export * from './staffService';
 export * from './uploadService';
 export * from '@/types';

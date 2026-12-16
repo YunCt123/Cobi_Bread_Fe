@@ -7,6 +7,10 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useMounted } from '@/hooks/useMounted';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { Role } from '@/types/user';
+import {
+  CHANGE_PASSWORD_PATH,
+  getDefaultHomeRouteForRole,
+} from '@/utils/roleRouting';
 
 interface RoleGuardProps {
   allowedRoles: Role[];
@@ -25,13 +29,15 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   useEffect(() => {
     if (!ready) return;
     if (!accessToken || !user) {
-      router.replace(`/login?redirect=${encodeURIComponent(pathname || '/admin')}`);
+      router.replace(`/login?redirect=${encodeURIComponent(pathname || '/')}`);
+      return;
+    }
+    if (user.mustChangePassword && pathname !== CHANGE_PASSWORD_PATH) {
+      router.replace(CHANGE_PASSWORD_PATH);
       return;
     }
     if (!allowedRoles.includes(user.role)) {
-      if (user.role === 'ADMIN') router.replace('/admin');
-      else if (user.role === 'BRANCH_MANAGER') router.replace('/manager');
-      else router.replace('/');
+      router.replace(getDefaultHomeRouteForRole(user.role, false));
     }
   }, [ready, accessToken, user, allowedRoles, router, pathname]);
 
@@ -43,7 +49,12 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     );
   }
 
-  if (!accessToken || !user || !allowedRoles.includes(user.role)) {
+  if (
+    !accessToken ||
+    !user ||
+    (user.mustChangePassword && pathname !== CHANGE_PASSWORD_PATH) ||
+    !allowedRoles.includes(user.role)
+  ) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F6F3EE] p-6 text-center">
         <ShieldAlert className="h-10 w-10 text-[#C67C3B]" />

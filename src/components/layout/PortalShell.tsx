@@ -35,6 +35,9 @@ import {
   ShieldCheck,
   Building2,
   Briefcase,
+  ShoppingCart,
+  ClipboardCheck,
+  BarChart3,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import { ordersApi, inventoryApi } from '@/services';
@@ -47,7 +50,7 @@ import {
 } from '@/i18n';
 
 interface PortalShellProps {
-  roleMode: 'ADMIN' | 'MANAGER';
+  roleMode: 'ADMIN' | 'MANAGER' | 'STAFF';
   children: React.ReactNode;
 }
 
@@ -71,8 +74,13 @@ const FIXED_VIEWPORT_LIST_PATHS = [
   '/admin/categories',
   '/admin/users',
   '/admin/branches',
+  '/admin/stock-reports',
   '/manager/orders',
   '/manager/inventory',
+  '/manager/stock-reports',
+  '/manager/staff',
+  '/staff/orders',
+  '/staff/stock-reports',
 ];
 
 const PortalShellNestedContext = React.createContext<boolean>(false);
@@ -90,7 +98,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, logout, isHydrated } = useAuthStore();
-  const { locale, setLocale } = useTranslation();
+  const { t, locale, setLocale } = useTranslation();
 
   const mounted = useMounted();
   const [rawCollapsed, setIsCollapsed] = useState<boolean>(() =>
@@ -137,8 +145,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
 
   // Realtime polling for sidebar badges & notification bell (every 15 seconds)
   const { data: liveOrders = [] } = useQuery<Order[]>({
-    queryKey: ['portal-shell-orders', roleMode],
-    queryFn: () => ordersApi.getAll(),
+    queryKey: ['portal-shell-orders', roleMode, user?.branchId || 'ALL'],
+    queryFn: () =>
+      ordersApi.getAll(
+        roleMode === 'STAFF' && user?.branchId
+          ? { branchId: user.branchId }
+          : undefined
+      ),
     enabled: Boolean(isHydrated && user),
     refetchInterval: 15000,
   });
@@ -146,7 +159,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const { data: liveBatches = [] } = useQuery<InventoryBatch[]>({
     queryKey: ['portal-shell-batches', roleMode],
     queryFn: () => inventoryApi.getBatches(),
-    enabled: Boolean(isHydrated && user),
+    enabled: Boolean(isHydrated && user && roleMode !== 'STAFF'),
     refetchInterval: 30000,
   });
 
@@ -216,6 +229,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               href: '/admin/b2b-rfq',
               icon: <Briefcase className="w-4 h-4 shrink-0" />,
             },
+            {
+              label: locale === 'en' ? 'Stock Reports' : 'Báo Cáo Tồn Kho',
+              href: '/admin/stock-reports',
+              icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+            },
           ],
         },
         {
@@ -246,6 +264,39 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       ];
     }
 
+    if (roleMode === 'STAFF') {
+      return [
+        {
+          groupLabel: t.staffPortal.navGroupMain,
+          items: [
+            {
+              label: t.staffPortal.navPos,
+              href: '/staff',
+              icon: <ShoppingCart className="w-4 h-4 shrink-0" />,
+              exact: true,
+            },
+            {
+              label: t.staffPortal.navReports,
+              href: '/staff/reports',
+              icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+            },
+            {
+              label: t.staffPortal.navStockReports,
+              href: '/staff/stock-reports',
+              icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+            },
+            {
+              label: t.staffPortal.navOrders,
+              href: '/staff/orders',
+              icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+              badgeCount: pendingOrdersCount,
+              badgeTone: 'orange',
+            },
+          ],
+        },
+      ];
+    }
+
     return [
       {
         groupLabel: locale === 'en' ? 'Branch Operations' : 'Vận Hành Chi Nhánh',
@@ -270,6 +321,16 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             badgeCount: expiringSoonBatchesCount,
             badgeTone: 'red',
           },
+          {
+            label: locale === 'en' ? 'Staff Stock Reports' : 'Báo Tồn Nhân Viên',
+            href: '/manager/stock-reports',
+            icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+          },
+          {
+            label: t.staffPortal.managerStaffNav,
+            href: '/manager/staff',
+            icon: <Users className="w-4 h-4 shrink-0" />,
+          },
         ],
       },
       {
@@ -283,13 +344,15 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         ],
       },
     ];
-  }, [roleMode, locale, pendingOrdersCount, expiringSoonBatchesCount]);
+  }, [roleMode, locale, t, pendingOrdersCount, expiringSoonBatchesCount]);
 
   // Dynamic Breadcrumb calculation
   const breadcrumbs = useMemo(() => {
     const base =
       roleMode === 'ADMIN'
         ? { label: 'HQ Admin Portal', href: '/admin' }
+        : roleMode === 'STAFF'
+        ? { label: locale === 'en' ? 'Staff POS Portal' : 'Cổng Nhân Viên', href: '/staff' }
         : { label: 'Branch Manager Portal', href: '/manager' };
 
     const activeItem = navGroups
@@ -302,14 +365,19 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       return [
         base,
         {
-          label: locale === 'en' ? 'Overview Dashboard' : 'Bảng Điều Khiển Tổng Quan',
+          label:
+            roleMode === 'STAFF'
+              ? t.staffPortal.navPos
+              : locale === 'en'
+              ? 'Overview Dashboard'
+              : 'Bảng Điều Khiển Tổng Quan',
           href: base.href,
         },
       ];
     }
 
     return [base, { label: activeItem.label, href: activeItem.href }];
-  }, [roleMode, navGroups, pathname, locale]);
+  }, [roleMode, navGroups, pathname, locale, t]);
 
   const isItemActive = (item: { href: string; exact?: boolean }) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href);
@@ -326,7 +394,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
           }`}
         >
           <Link
-            href={roleMode === 'ADMIN' ? '/admin' : '/manager'}
+            href={roleMode === 'ADMIN' ? '/admin' : roleMode === 'STAFF' ? '/staff' : '/manager'}
             onClick={() => mobile && setIsMobileOpen(false)}
             className="flex items-center gap-2.5"
           >
@@ -347,6 +415,8 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                     ? locale === 'en'
                       ? 'HQ ADMIN PORTAL'
                       : 'QUẢN TRỊ HỆ THỐNG'
+                    : roleMode === 'STAFF'
+                    ? t.staffPortal.portalName
                     : locale === 'en'
                     ? 'BRANCH PORTAL'
                     : 'QUẢN LÝ CHI NHÁNH'}
@@ -601,7 +671,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                       {pendingOrders.slice(0, 4).map((o) => (
                         <Link
                           key={o.id}
-                          href={roleMode === 'ADMIN' ? '/admin/orders' : '/manager/orders'}
+                          href={
+                            roleMode === 'ADMIN'
+                              ? '/admin/orders'
+                              : roleMode === 'STAFF'
+                              ? '/staff/orders'
+                              : '/manager/orders'
+                          }
                           onClick={() => setIsNotifOpen(false)}
                           className="p-3.5 hover:bg-orange-50/50 flex items-start gap-3 transition-colors"
                         >
@@ -677,7 +753,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                     {user?.fullName || 'Portal User'}
                   </p>
                   <p className="text-[10px] font-semibold text-[#F37021] uppercase leading-tight">
-                    {user?.role === 'ADMIN' ? 'HQ ADMIN' : 'MANAGER'}
+                    {user?.role === 'ADMIN'
+                      ? 'HQ ADMIN'
+                      : user?.role === 'STAFF'
+                      ? t.roles.STAFF
+                      : 'MANAGER'}
                   </p>
                 </div>
               </button>
