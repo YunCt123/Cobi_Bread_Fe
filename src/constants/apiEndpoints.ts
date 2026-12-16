@@ -24,12 +24,21 @@ export const API_ENDPOINTS = {
     AVAILABILITY: '/inventory/availability',
     BATCHES: '/inventory/batches',
     RECEIVE_BATCH: (id: string) => `/inventory/batches/${id}/receive`,
+    DISPOSE_BATCH: (id: string) => `/inventory/batches/${id}/dispose`,
+    ALERTS: '/inventory/alerts',
   },
   ORDERS: {
     BASE: '/orders',
+    BY_ID: (id: string) => `/orders/${id}`,
     MY_ORDERS: '/orders/my-orders',
     STATUS: (id: string) => `/orders/${id}/status`,
     ASSIGN_BRANCH: (id: string) => `/orders/${id}/assign-branch`,
+    PACKING_SLIP: (id: string) => `/orders/${id}/packing-slip`,
+    PAY_VNPAY: (id: string) => `/orders/${id}/pay/vnpay`,
+    PAYMENT_INFO: (id: string) => `/orders/${id}/payment-info`,
+  },
+  PAYMENTS: {
+    VNPAY_VERIFY_RETURN: '/payments/vnpay/verify-return',
   },
   USERS: {
     BASE: '/users',

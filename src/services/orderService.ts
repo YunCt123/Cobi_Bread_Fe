@@ -1,6 +1,30 @@
 import { api } from '@/api/axios';
 import { API_ENDPOINTS } from '@/constants/apiEndpoints';
-import type { CreateOrderInput, Order, OrderStatus } from '@/types/order';
+import type {
+  CreateOrderInput,
+  Order,
+  OrderPackingSlip,
+  OrderPaymentInfo,
+  OrderStatus,
+  VnpayCreatePaymentResponse,
+  VnpayVerifyReturnResponse,
+} from '@/types/order';
+
+function unwrap<T>(payload: T | { data?: T }): T {
+  if (payload && typeof payload === 'object' && 'data' in payload && payload.data !== undefined) {
+    return payload.data;
+  }
+  return payload as T;
+}
+
+export interface OrdersMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  statusCounts: Record<string, number>;
+  pendingOrders: Array<{ id: string; orderCode: string }>;
+}
 
 export const orderService = {
   create: async (payload: CreateOrderInput): Promise<Order> => {
@@ -9,6 +33,12 @@ export const orderService = {
   },
   createOrder: async (payload: CreateOrderInput): Promise<Order> => {
     return orderService.create(payload);
+  },
+  getById: async (id: string, lang?: string): Promise<Order> => {
+    const { data } = await api.get<Order | { data?: Order }>(API_ENDPOINTS.ORDERS.BY_ID(id), {
+      params: lang ? { lang } : undefined,
+    });
+    return unwrap(data);
   },
   getMyOrders: async (langOrCtx?: string | unknown): Promise<Order[]> => {
     const lang = typeof langOrCtx === 'string' ? langOrCtx : undefined;
@@ -23,6 +53,19 @@ export const orderService = {
     lang?: string;
   }): Promise<Order[]> => {
     const { data } = await api.get<Order[]>(API_ENDPOINTS.ORDERS.BASE, { params });
+    return data;
+  },
+  getAllPaged: async (params: {
+    branchId?: string;
+    statusGroup?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: Order[]; meta: OrdersMeta }> => {
+    const { data } = await api.get<{ data: Order[]; meta: OrdersMeta }>(
+      API_ENDPOINTS.ORDERS.BASE,
+      { params }
+    );
     return data;
   },
   getAllOrders: async (params?: {
@@ -44,6 +87,33 @@ export const orderService = {
       branchId,
     });
     return data;
+  },
+  getPackingSlip: async (id: string, lang?: string): Promise<OrderPackingSlip> => {
+    const { data } = await api.get<OrderPackingSlip | { data?: OrderPackingSlip }>(
+      API_ENDPOINTS.ORDERS.PACKING_SLIP(id),
+      { params: lang ? { lang } : undefined }
+    );
+    return unwrap(data);
+  },
+  createVnpayPayment: async (id: string): Promise<VnpayCreatePaymentResponse> => {
+    const { data } = await api.post<
+      VnpayCreatePaymentResponse | { data?: VnpayCreatePaymentResponse }
+    >(API_ENDPOINTS.ORDERS.PAY_VNPAY(id));
+    return unwrap(data);
+  },
+  getPaymentInfo: async (id: string): Promise<OrderPaymentInfo> => {
+    const { data } = await api.get<OrderPaymentInfo | { data?: OrderPaymentInfo }>(
+      API_ENDPOINTS.ORDERS.PAYMENT_INFO(id)
+    );
+    return unwrap(data);
+  },
+  verifyVnpayReturn: async (
+    params: Record<string, string>
+  ): Promise<VnpayVerifyReturnResponse> => {
+    const { data } = await api.get<
+      VnpayVerifyReturnResponse | { data?: VnpayVerifyReturnResponse }
+    >(API_ENDPOINTS.PAYMENTS.VNPAY_VERIFY_RETURN, { params });
+    return unwrap(data);
   },
 };
 

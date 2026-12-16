@@ -234,7 +234,7 @@ export default function ProductCard({
             type="button"
             disabled={isOutOfStock}
             onClick={handleAdd}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 ${
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 ${
               isOutOfStock
                 ? 'bg-stone-200 text-stone-500 cursor-not-allowed shadow-none'
                 : 'bg-[#231812] hover:bg-[#F37021] text-white cursor-pointer'
@@ -242,13 +242,13 @@ export default function ProductCard({
           >
             {isOutOfStock ? (
               <>
-                <Ban className="w-3.5 h-3.5" />
+                <Ban className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.stockControl.outOfStock}</span>
               </>
             ) : (
               <>
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t.productCard.addCart}</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.productCard.addCart}</span>
               </>
             )}
           </button>

@@ -30,6 +30,7 @@ export interface OrderItem {
   batchId?: string | null;
   quantity: number;
   unitPrice: number;
+  lineTotal?: number;
   currentBranchRemainingQty?: number | null;
   createdAt?: string;
   product?: {
@@ -39,12 +40,14 @@ export interface OrderItem {
     sku: string;
     slug?: string;
     price: number;
+    netWeightG?: number;
     storageType?: StorageType;
     images?: string[] | string;
   };
   batch?: {
     id: string;
     batchCode: string;
+    manufacturedAt?: string;
     expiresAt: string;
   } | null;
 }
@@ -55,11 +58,18 @@ export interface Order {
   userId: string;
   branchId?: string | null;
   customerEmail?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  paidAt?: string | null;
+  paymentReference?: string | null;
   deliveryType: DeliveryType;
+  subtotal?: number;
+  totalItems?: number;
   totalAmount: number;
+  discountAmount?: number;
   shippingAddress: ShippingAddress;
   note?: string | null;
   createdAt: string;
@@ -72,13 +82,75 @@ export interface Order {
     city?: string;
     region?: string | null;
     address?: string;
+    addressEn?: string | null;
     phone?: string;
   } | null;
   user?: {
     id: string;
     email: string;
     fullName: string;
+    phone?: string | null;
   };
+}
+
+export interface VnpayCreatePaymentResponse {
+  paymentUrl: string;
+  txnRef: string;
+  orderId: string;
+  orderCode: string;
+  amount: number;
+  expiresAt?: string;
+}
+
+export interface OrderPaymentInfo {
+  orderId: string;
+  orderCode: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  totalAmount: number;
+  paidAt?: string | null;
+  paymentReference?: string | null;
+  updatedAt?: string;
+}
+
+export interface VnpayVerifyReturnResponse {
+  isValidSignature?: boolean;
+  valid?: boolean;
+  isSuccess?: boolean;
+  success?: boolean;
+  orderId?: string;
+  orderCode?: string;
+  paymentStatus?: PaymentStatus;
+  orderStatus?: OrderStatus;
+  responseCode?: string;
+  transactionNo?: string;
+  amount?: number;
+  paidAt?: string | null;
+  message?: string;
+}
+
+export interface OrderPackingSlip {
+  orderId?: string;
+  id?: string;
+  orderCode: string;
+  status?: OrderStatus;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  deliveryType?: DeliveryType;
+  createdAt?: string;
+  printedAt?: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  shippingAddress?: ShippingAddress;
+  note?: string | null;
+  subtotal?: number;
+  totalAmount?: number;
+  totalItems?: number;
+  branch?: Order['branch'];
+  user?: Order['user'];
+  items: OrderItem[];
 }
 
 export interface CreateOrderInput {

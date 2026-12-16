@@ -11,6 +11,8 @@ import {
   Clock,
   Copy,
   CreditCard,
+  ExternalLink,
+  Loader2,
   MapPin,
   RefreshCw,
   RotateCcw,
@@ -49,6 +51,19 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   CANCELLED: 'bg-red-50 text-red-700 border-red-200',
 };
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export function AccountOrdersView() {
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
@@ -60,6 +75,26 @@ export function AccountOrdersView() {
     'ALL' | 'PENDING' | 'ACTIVE' | 'DELIVERED' | 'CANCELLED'
   >('ALL');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+
+  const payVnpayMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.createVnpayPayment(orderId),
+    onMutate: (orderId) => setPayingOrderId(orderId),
+    onSuccess: (res) => {
+      if (res.paymentUrl && typeof window !== 'undefined') {
+        window.location.href = res.paymentUrl;
+      }
+    },
+    onError: (err: unknown) => {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 503) {
+        toast.info(t.vnpay.gatewayNotConfiguredHint);
+        return;
+      }
+      toast.error(getApiErrorMessage(err, t.vnpay.gatewayNotConfiguredHint));
+    },
+    onSettled: () => setPayingOrderId(null),
+  });
 
   const {
     data: orders = [],
@@ -210,6 +245,7 @@ export function AccountOrdersView() {
               STATUS_BADGE_CLASSES[order.status] ||
               'bg-stone-100 text-stone-700 border-stone-200';
             const statusLabel = t.ordersPage.statuses[order.status] || order.status;
+            const breakdown = getOrderBreakdown(order);
 
             return (
               <div
@@ -333,6 +369,40 @@ export function AccountOrdersView() {
                   })}
                 </div>
 
+                {/* Payment Breakdown */}
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {t.checkoutPage.subtotalBread}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {formatCurrencyVND(breakdown.itemsSubtotal, locale)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {t.checkoutPage.shippingFee}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {breakdown.shippingFee > 0
+                        ? formatCurrencyVND(breakdown.shippingFee, locale)
+                        : locale === 'en'
+                        ? 'Free (Pickup)'
+                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                    </span>
+                  </div>
+                  {breakdown.discount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500 font-semibold">
+                        {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                      </span>
+                      <span className="font-bold text-emerald-600 tabular-nums">
+                        -{formatCurrencyVND(breakdown.discount, locale)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
                 {/* Footer Total + Reorder + Cancel Action */}
                 <div className="pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
@@ -345,6 +415,26 @@ export function AccountOrdersView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {/* VNPAY Pay Now button for unpaid BANK_TRANSFER orders */}
+                    {order.paymentMethod === 'BANK_TRANSFER' &&
+                      order.paymentStatus !== 'PAID' &&
+                      order.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          disabled={payingOrderId === order.id}
+                          onClick={() => payVnpayMutation.mutate(order.id)}
+                          className="px-4 py-2 rounded-xl bg-[#005BAA] hover:bg-[#004682] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                        >
+                          {payingOrderId === order.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CreditCard className="w-3.5 h-3.5" />
+                          )}
+                          <span>{t.vnpay.payNowBtn}</span>
+                          <ExternalLink className="w-3 h-3 opacity-80" />
+                        </button>
+                      )}
+
                     {/* Buy Again Button */}
                     <button
                       type="button"

@@ -7,19 +7,24 @@ import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
   ArrowRight,
+  Check,
   Clock,
   Eye,
   PackageCheck,
+  Plus,
   Scale,
   Send,
   Snowflake,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { categoriesApi, productsApi } from '@/services';
 import { B2bSubNav } from '@/components/storefront/B2bSubNav';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
 import { EmptyState, ProductGridSkeleton } from '@/components/common';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { useB2bQuoteStore } from '@/stores/b2bQuote.store';
+import { useMounted } from '@/hooks/useMounted';
 import {
   getLocalizedCategoryName,
   getLocalizedProductName,
@@ -50,7 +55,18 @@ function buildQuoteHref(categoryName: string): string {
 export function B2bCatalogView() {
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
+  const mounted = useMounted();
+  const { items: quoteItems, toggleItem, clearItems } = useB2bQuoteStore();
   const [manualCategoryId, setManualCategoryId] = useState<string | null>(null);
+
+  const safeQuoteItems = useMemo(
+    () => (mounted ? quoteItems : []),
+    [mounted, quoteItems]
+  );
+  const selectedProductIds = useMemo(
+    () => new Set(safeQuoteItems.map((i) => i.productId)),
+    [safeQuoteItems]
+  );
 
   const { data: categories = [], isLoading: isLoadingCategories } = useQuery<Category[]>({
     queryKey: ['b2b-catalog-categories', locale],
@@ -149,10 +165,10 @@ export function B2bCatalogView() {
             {activeCategory ? (
               <Link
                 href={buildQuoteHref(getLocalizedCategoryName(activeCategory, locale))}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-sm shadow-lg shadow-[#F37021]/25 transition-all shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-5 sm:px-6 py-3 rounded-full bg-[#F37021] hover:bg-[#D95D14] text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#F37021]/25 transition-all shrink-0 text-center"
               >
-                <Send className="w-4 h-4" />
-                <span>
+                <Send className="w-4 h-4 shrink-0" />
+                <span className="leading-snug">
                   {t.b2bRfq.catalogSelectForQuoteBtn}:{' '}
                   {getLocalizedCategoryName(activeCategory, locale)}
                 </span>
@@ -181,7 +197,7 @@ export function B2bCatalogView() {
               <button
                 type="button"
                 onClick={() => setManualCategoryId('ALL')}
-                className={`px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
                   activeCategoryId === 'ALL'
                     ? 'bg-[#231812] text-white border-[#231812] shadow-xs'
                     : 'bg-[#FAF7F2] text-[#4A3B32] border-[#EFE4D8] hover:border-[#F37021] hover:text-[#F37021]'
@@ -201,7 +217,7 @@ export function B2bCatalogView() {
                     key={cat.id}
                     type="button"
                     onClick={() => setManualCategoryId(cat.id)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer max-w-full ${
                       isSelected
                         ? 'bg-[#F37021] text-white border-[#F37021] shadow-xs'
                         : isFlagship
@@ -210,8 +226,8 @@ export function B2bCatalogView() {
                     }`}
                   >
                     {isFlagship ? <Sparkles className="w-3.5 h-3.5 shrink-0" /> : null}
-                    <span>{localizedName}</span>
-                    <span className="opacity-75 tabular-nums">({formatNumber(count)})</span>
+                    <span className="truncate">{localizedName}</span>
+                    <span className="opacity-75 tabular-nums shrink-0">({formatNumber(count)})</span>
                   </button>
                 );
               })}
@@ -228,19 +244,19 @@ export function B2bCatalogView() {
                   return (
                     <div
                       key={`quote-card-${cat.id}`}
-                      className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 transition-colors ${
+                      className={`rounded-2xl p-3.5 border flex flex-wrap items-center justify-between gap-2.5 transition-colors min-w-0 ${
                         isFlagship
                           ? 'bg-gradient-to-r from-orange-50/90 to-[#FAF5EE] border-orange-200'
                           : 'bg-[#FDFBF7] border-[#EFE4D8]'
                       }`}
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="text-xs sm:text-sm font-bold text-[#231812] truncate">
                             {localizedName}
                           </p>
                           {isFlagship ? (
-                            <span className="px-2 py-0.5 rounded-full bg-[#F37021] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F37021] text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
                               {t.b2bRfq.catalogFeaturedTag}
                             </span>
                           ) : null}
@@ -252,10 +268,10 @@ export function B2bCatalogView() {
 
                       <Link
                         href={buildQuoteHref(localizedName)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
+                        className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1.5 rounded-full bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
                       >
                         <span>{t.b2bRfq.catalogSelectForQuoteBtn}</span>
-                        <ArrowRight className="w-3 h-3" />
+                        <ArrowRight className="w-3 h-3 shrink-0" />
                       </Link>
                     </div>
                   );
@@ -290,12 +306,16 @@ export function B2bCatalogView() {
                 const storageBadge = getStorageBadge(product.storageType, locale);
                 const imageSrc =
                   product.images?.[0] || BRAND_ASSETS.heroImage;
-                const quoteHref = buildQuoteHref(localizedCat);
+                const isSelectedInQuote = selectedProductIds.has(product.id);
 
                 return (
                   <article
                     key={product.id}
-                    className="group bg-white rounded-3xl border border-[#EFE4D8] overflow-hidden shadow-2xs hover:shadow-lg hover:border-orange-200 transition-all flex flex-col"
+                    className={`group bg-white rounded-3xl border overflow-hidden shadow-2xs hover:shadow-lg transition-all flex flex-col ${
+                      isSelectedInQuote
+                        ? 'border-[#F37021] ring-2 ring-[#F37021]/20'
+                        : 'border-[#EFE4D8] hover:border-orange-200'
+                    }`}
                   >
                     <Link
                       href={`/products/${product.slug}`}
@@ -360,18 +380,34 @@ export function B2bCatalogView() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <Link
-                            href={quoteHref}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold transition-colors"
+                          <button
+                            type="button"
+                            onClick={() => toggleItem(product)}
+                            aria-pressed={isSelectedInQuote}
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                              isSelectedInQuote
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                                : 'bg-[#F37021] hover:bg-[#D95D14] text-white'
+                            }`}
                           >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>{t.b2bRfq.catalogSelectForQuoteBtn}</span>
-                          </Link>
+                            {isSelectedInQuote ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t.b2bQuote.selectedInQuoteBtn}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t.b2bQuote.addToQuoteBtn}</span>
+                              </>
+                            )}
+                          </button>
 
                           <Link
                             href={`/products/${product.slug}`}
                             title={t.b2bRfq.catalogViewProductBtn}
-                            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#EFE4D8] text-[#4A3B32] hover:border-[#F37021] hover:text-[#F37021] transition-colors shrink-0"
+                            aria-label={t.b2bRfq.catalogViewProductBtn}
+                            className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[#EFE4D8] text-[#4A3B32] hover:border-[#F37021] hover:text-[#F37021] transition-colors shrink-0"
                           >
                             <Eye className="w-4 h-4" />
                           </Link>
@@ -402,6 +438,51 @@ export function B2bCatalogView() {
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
+          {/* Sticky Quote Cart Summary Bar — only navigates to /b2b#rfq-form when CTA clicked */}
+          {safeQuoteItems.length > 0 && (
+            <div className="sticky bottom-4 z-30 pt-2">
+              <div className="rounded-3xl bg-[#231812] text-white border border-orange-400/30 shadow-2xl px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-2xl bg-[#F37021] text-white font-black text-base flex items-center justify-center shrink-0 tabular-nums shadow-md">
+                    {safeQuoteItems.length}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-extrabold text-white">
+                      {t.b2bQuote.stickySummaryPrefix} {safeQuoteItems.length}{' '}
+                      {t.b2bQuote.stickySummarySuffix}
+                    </p>
+                    <p className="text-[11px] text-stone-300 truncate">
+                      {safeQuoteItems
+                        .slice(0, 3)
+                        .map((i) => (locale === 'en' && i.nameEn ? i.nameEn : i.name))
+                        .join(' • ')}
+                      {safeQuoteItems.length > 3 ? ` +${safeQuoteItems.length - 3}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={clearItems}
+                    className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t.b2bQuote.clearSelectionBtn}</span>
+                  </button>
+
+                  <Link
+                    href="/b2b#rfq-form"
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-[#F37021]/30 transition-colors whitespace-nowrap"
+                  >
+                    <Send className="w-4 h-4 shrink-0" />
+                    <span>{t.b2bQuote.createRfqCta}</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

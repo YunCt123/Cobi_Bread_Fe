@@ -31,15 +31,23 @@ import {
 } from 'lucide-react';
 import { branchesApi, inventoryApi, ordersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
-import { Branch, Order, OrderStatus } from '@/types';
+import { Branch, Order, OrderPackingSlip, OrderStatus } from '@/types';
+import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
 import { sanitizeAvailableQty } from '@/utils/stock';
 import { formatVND } from '@/components/storefront/ProductCard';
 import {
+  AdminListShell,
   BranchSelect,
+  PortalDataTable,
   PortalPageHeader,
-  TableSkeleton,
+  TablePagination,
   EmptyState,
+  type DataTableColumn,
 } from '@/components/common';
+import {
+  SCROLL_LOCK_ALLOW_ATTR,
+  useLockBodyScroll,
+} from '@/hooks/useLockBodyScroll';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import {
   useTranslation,
@@ -72,6 +80,19 @@ const TIMELINE_STEPS: OrderStatus[] = [
   'DELIVERED',
 ];
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export default function OrdersManagementBoard({
   mode,
   branchName,
@@ -88,10 +109,11 @@ export default function OrdersManagementBoard({
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const pageSize = 8;
+  const [pageSize, setPageSize] = useState(10);
 
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const orderDrawerRef = useRef<HTMLDivElement | null>(null);
 
   // Track seen PENDING order IDs to fire Sonner toast when a new PENDING order arrives
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
@@ -124,19 +146,34 @@ export default function OrdersManagementBoard({
     : selectedBranchId || undefined;
 
   const {
-    data: rawOrders = [],
+    data: ordersRes,
     isLoading,
     isError,
     isFetching,
     refetch,
-  } = useQuery<Order[]>({
-    queryKey: ['portal-orders', isManagerRole ? 'MANAGER' : 'ADMIN', effectiveQueryBranchId || 'ALL'],
+  } = useQuery({
+    queryKey: [
+      'portal-orders',
+      isManagerRole ? 'MANAGER' : 'ADMIN',
+      effectiveQueryBranchId || 'ALL',
+      activeTab,
+      debouncedSearch,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
-      ordersApi.getAll({
+      ordersApi.getAllPaged({
         branchId: effectiveQueryBranchId,
+        statusGroup: activeTab === 'ALL' ? undefined : activeTab,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
       }),
     refetchInterval: 15000,
+    placeholderData: (prev) => prev,
   });
+  const rawOrders = ordersRes?.data ?? [];
+  const ordersMeta = ordersRes?.meta;
 
   useRealtimeEvent(
     [
@@ -166,15 +203,15 @@ export default function OrdersManagementBoard({
     return rawOrders;
   }, [rawOrders, isManagerRole, managerBranchId]);
 
-  // Detect newly arrived PENDING orders on polling
+  // Detect newly arrived PENDING orders on polling (BE trả pendingOrders trong meta)
   useEffect(() => {
-    if (!orders.length) return;
-    const currentPending = orders.filter((o) => o.status === 'PENDING');
+    const pending = ordersMeta?.pendingOrders;
+    if (!pending) return;
     if (seenPendingIdsRef.current === null) {
-      seenPendingIdsRef.current = new Set(currentPending.map((o) => o.id));
+      seenPendingIdsRef.current = new Set(pending.map((o) => o.id));
       return;
     }
-    currentPending.forEach((o) => {
+    pending.forEach((o) => {
       if (!seenPendingIdsRef.current?.has(o.id)) {
         seenPendingIdsRef.current?.add(o.id);
         toast.info(
@@ -184,7 +221,7 @@ export default function OrdersManagementBoard({
         );
       }
     });
-  }, [orders, locale]);
+  }, [ordersMeta, locale]);
 
   const selectedOrder = useMemo(
     () =>
@@ -193,6 +230,21 @@ export default function OrdersManagementBoard({
         : null,
     [orders, rawSelectedOrder]
   );
+
+  useLockBodyScroll(Boolean(selectedOrder), orderDrawerRef);
+
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedOrder(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [selectedOrder]);
+
+  const selectedBreakdown = selectedOrder ? getOrderBreakdown(selectedOrder) : null;
 
   // Fallback live stock lookup for selected order's branch when item.currentBranchRemainingQty is not returned
   const selectedOrderBranchId =
@@ -280,41 +332,18 @@ export default function OrdersManagementBoard({
     },
   });
 
-  const matchTabGroup = (status: OrderStatus, group: OrderTabGroup): boolean => {
-    if (group === 'ALL') return true;
-    if (group === 'PENDING_GROUP') return status === 'PENDING' || status === 'PAID';
-    if (group === 'PREPARING_GROUP') return status === 'CONFIRMED' || status === 'PROCESSING';
-    if (group === 'SHIPPING_GROUP') return status === 'SHIPPING';
-    if (group === 'COMPLETED_GROUP') return status === 'DELIVERED';
-    if (group === 'CANCELLED_GROUP') return status === 'CANCELLED';
-    return true;
+  const tabCounts = {
+    ALL: ordersMeta?.statusCounts?.ALL ?? orders.length,
+    PENDING_GROUP: ordersMeta?.statusCounts?.PENDING_GROUP ?? 0,
+    PREPARING_GROUP: ordersMeta?.statusCounts?.PREPARING_GROUP ?? 0,
+    SHIPPING_GROUP: ordersMeta?.statusCounts?.SHIPPING_GROUP ?? 0,
+    COMPLETED_GROUP: ordersMeta?.statusCounts?.COMPLETED_GROUP ?? 0,
+    CANCELLED_GROUP: ordersMeta?.statusCounts?.CANCELLED_GROUP ?? 0,
   };
 
-  const tabCounts = useMemo(
-    () => ({
-      ALL: orders.length,
-      PENDING_GROUP: orders.filter((o) => matchTabGroup(o.status, 'PENDING_GROUP')).length,
-      PREPARING_GROUP: orders.filter((o) => matchTabGroup(o.status, 'PREPARING_GROUP')).length,
-      SHIPPING_GROUP: orders.filter((o) => matchTabGroup(o.status, 'SHIPPING_GROUP')).length,
-      COMPLETED_GROUP: orders.filter((o) => matchTabGroup(o.status, 'COMPLETED_GROUP')).length,
-      CANCELLED_GROUP: orders.filter((o) => matchTabGroup(o.status, 'CANCELLED_GROUP')).length,
-    }),
-    [orders]
-  );
-
-  const filteredOrders = useMemo(() => {
-    return orders.filter((order) => {
-      if (!matchTabGroup(order.status, activeTab)) return false;
-      if (!debouncedSearch) return true;
-      const target = `${order.orderCode} ${order.shippingAddress?.recipientName || ''} ${
-        order.shippingAddress?.phone || ''
-      } ${order.user?.email || ''}`.toLowerCase();
-      return target.includes(debouncedSearch);
-    });
-  }, [orders, activeTab, debouncedSearch]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
-  const paginatedOrders = filteredOrders.slice((page - 1) * pageSize, page * pageSize);
+  const filteredOrders = orders;
+  const paginatedOrders = orders;
+  const safePage = ordersMeta?.page ?? page;
 
   // Quick 1-click progression buttons
   const getNextActions = (
@@ -369,10 +398,23 @@ export default function OrdersManagementBoard({
     }
   };
 
+  const { data: packingSlip, isFetching: isLoadingPackingSlip } = useQuery<OrderPackingSlip>({
+    queryKey: ['order-packing-slip', selectedOrder?.id, locale],
+    queryFn: () => ordersApi.getPackingSlip(selectedOrder!.id, locale),
+    enabled: Boolean(selectedOrder?.id),
+    staleTime: 15 * 1000,
+  });
+
   const handlePrintSlip = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    document.body.classList.add('cobi-printing-slip');
+    const cleanup = () => {
+      document.body.classList.remove('cobi-printing-slip');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
   };
 
   const handleRefresh = async () => {
@@ -388,436 +430,423 @@ export default function OrdersManagementBoard({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <PortalPageHeader
-        badge={!isManagerRole ? 'HQ Order Center' : 'Branch Fulfillment'}
-        badgeExtra={
-          <>
-            {isManagerRole && resolvedBranchName && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
-                <Store className="w-3 h-3 text-[#F37021]" />
-                <span>
-                  {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
-                </span>
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
+  const orderColumns: DataTableColumn<Order>[] = [
+    {
+      key: 'orderCode',
+      header: locale === 'en' ? 'Order Code' : 'Mã Đơn',
+      className: 'whitespace-nowrap',
+      render: (order) => (
+        <>
+          <button
+            type="button"
+            onClick={() => setSelectedOrder(order)}
+            className="font-mono text-xs font-bold text-[#F37021] hover:underline block cursor-pointer"
+          >
+            {order.orderCode}
+          </button>
+          <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
+            <Clock className="w-3 h-3" />
+            {formatDateTime(order.createdAt, locale)}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'customer',
+      header: locale === 'en' ? 'Customer' : 'Khách Hàng',
+      render: (order) => (
+        <div>
+          <p className="font-bold text-[#231812] text-xs">
+            {order.shippingAddress?.recipientName || order.user?.fullName}
+          </p>
+          <p className="text-[11px] text-stone-500 font-mono">
+            {order.shippingAddress?.phone}
+          </p>
+          <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
+            {order.deliveryType} • {order.paymentMethod}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'branch',
+      header: locale === 'en' ? 'Fulfillment Branch' : 'Chi Nhánh Xử Lý',
+      className: 'whitespace-nowrap text-xs',
+      render: (order) => {
+        const isUpdating = updatingOrderId === order.id;
+        return !order.branchId && !order.branch ? (
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+              <Store className="w-3 h-3 text-amber-600" />
+              {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
             </span>
-          </>
-        }
-        title={
-          !isManagerRole
-            ? locale === 'en'
-              ? 'All-Branch Order Management'
-              : 'Quản Lý Đơn Hàng Toàn Hệ Thống'
-            : locale === 'en'
-            ? `Branch Orders${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
-            : `Đơn Hàng Chi Nhánh${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
-        }
-        description={
-          locale === 'en'
-            ? '1-click status transitions, branch dispatching, FEFO batch inspection, and live remaining branch stock.'
-            : 'Duyệt đơn 1-click, điều phối chi nhánh, kiểm tra lô bánh FEFO xuất kho và theo dõi tồn còn lại tại chi nhánh.'
-        }
-        icon={<ClipboardList className="w-6 h-6" />}
-        rightSlot={
-          <>
-            {!isManagerRole && (
-              <BranchSelect
-                className="w-60"
-                triggerClassName="bg-[#F8F7F4]"
-                ariaLabel="Filter by branch"
-                value={selectedBranchId || 'ALL'}
-                onValueChange={(val) => {
-                  setSelectedBranchId(val === 'ALL' ? '' : val);
-                  setPage(1);
-                }}
-                branches={branches}
-                showCity
-                allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
-              />
-            )}
-
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isFetching}
-              className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-            </button>
-          </>
-        }
-      />
-
-      {/* Status Tabs + Search Bar */}
-      <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-          {[
-            {
-              id: 'ALL' as const,
-              label: locale === 'en' ? 'All' : 'Tất cả',
-              count: tabCounts.ALL,
-            },
-            {
-              id: 'PENDING_GROUP' as const,
-              label: locale === 'en' ? 'Pending Approval' : 'Chờ duyệt',
-              count: tabCounts.PENDING_GROUP,
-            },
-            {
-              id: 'PREPARING_GROUP' as const,
-              label: locale === 'en' ? 'Preparing' : 'Đang làm',
-              count: tabCounts.PREPARING_GROUP,
-            },
-            {
-              id: 'SHIPPING_GROUP' as const,
-              label: locale === 'en' ? 'Out for Delivery' : 'Đang giao',
-              count: tabCounts.SHIPPING_GROUP,
-            },
-            {
-              id: 'COMPLETED_GROUP' as const,
-              label: locale === 'en' ? 'Completed' : 'Hoàn thành',
-              count: tabCounts.COMPLETED_GROUP,
-            },
-            {
-              id: 'CANCELLED_GROUP' as const,
-              label: locale === 'en' ? 'Cancelled' : 'Đã hủy',
-              count: tabCounts.CANCELLED_GROUP,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(tab.id);
-                setPage(1);
+            <BranchSelect
+              className="w-48"
+              triggerClassName="h-8 border-amber-300 text-[11px]"
+              ariaLabel="Assign branch"
+              disabled={isUpdating}
+              value=""
+              placeholder={
+                locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
+              }
+              onValueChange={(val) => {
+                if (val) {
+                  assignBranchMutation.mutate({ orderId: order.id, branchId: val });
+                }
               }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                activeTab === tab.id
-                  ? 'bg-[#231812] text-white'
-                  : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
-                  activeTab === tab.id
-                    ? 'bg-[#F37021] text-white'
-                    : 'bg-stone-200/80 text-stone-700'
+              branches={branches}
+            />
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
+              <Store className="w-3.5 h-3.5 text-[#F37021]" />
+              {order.branch
+                ? getLocalizedBranchName(order.branch, locale)
+                : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
+            </span>
+            {!isManagerRole &&
+              (order.status === 'PENDING' || order.status === 'PAID') && (
+                <BranchSelect
+                  className="w-48"
+                  triggerClassName="h-8 bg-[#F8F7F4] text-[11px] font-medium"
+                  ariaLabel="Reassign branch"
+                  disabled={isUpdating}
+                  value={order.branchId || order.branch?.id || ''}
+                  onValueChange={(val) => {
+                    if (val && val !== order.branchId) {
+                      assignBranchMutation.mutate({
+                        orderId: order.id,
+                        branchId: val,
+                      });
+                    }
+                  }}
+                  branches={branches}
+                />
+              )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'items',
+      header: locale === 'en' ? 'Items & FEFO Batch' : 'Món Bánh & Lô FEFO',
+      className: 'max-w-sm',
+      render: (order) => (
+        <div className="space-y-1.5">
+          {(order.items ?? []).slice(0, 2).map((item) => {
+            const remaining = item.currentBranchRemainingQty;
+            return (
+              <div key={item.id} className="text-xs flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-[#231812] truncate">
+                  {item.quantity}x{' '}
+                  {item.product
+                    ? getLocalizedProductName(item.product, locale)
+                    : item.productId}
+                </span>
+                {item.batch?.batchCode && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-orange-50 text-[#F37021] border border-orange-200 shrink-0">
+                    {item.batch.batchCode}
+                  </span>
+                )}
+                {typeof remaining === 'number' && (
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 tabular-nums ${
+                      remaining <= 0
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : remaining <= 5
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    <Boxes className="w-2.5 h-2.5" />
+                    {remaining <= 0
+                      ? t.portalFlow.outOfStockShort
+                      : `${t.portalFlow.remainingShortPrefix} ${remaining}`}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {(order.items ?? []).length > 2 && (
+            <span className="text-[11px] text-stone-400">
+              +{(order.items ?? []).length - 2}{' '}
+              {locale === 'en' ? 'more items' : 'món khác'}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'total',
+      header: locale === 'en' ? 'Total' : 'Tổng Tiền',
+      headerClassName: 'text-right',
+      className: 'text-right whitespace-nowrap font-black text-[#F37021] tabular-nums',
+      render: (order) => formatVND(order.totalAmount),
+    },
+    {
+      key: 'status',
+      header: locale === 'en' ? 'Status' : 'Trạng Thái',
+      className: 'whitespace-nowrap',
+      render: (order) => (
+        <span
+          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border ${STATUS_STYLE[order.status]}`}
+        >
+          {t.ordersPage.statuses[order.status]}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: locale === 'en' ? 'Quick Action' : 'Xử Lý Nhanh',
+      headerClassName: 'text-right',
+      className: 'text-right whitespace-nowrap',
+      render: (order) => {
+        const nextActions = getNextActions(order.status);
+        const isUpdating = updatingOrderId === order.id;
+        return (
+          <div className="inline-flex items-center gap-1.5">
+            {nextActions.map((act) => (
+              <button
+                key={act.target}
+                type="button"
+                disabled={isUpdating}
+                onClick={() =>
+                  updateStatusMutation.mutate({
+                    orderId: order.id,
+                    status: act.target,
+                  })
+                }
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50 ${
+                  act.variant === 'primary'
+                    ? 'bg-[#231812] hover:bg-[#F37021] text-white'
+                    : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
                 }`}
               >
-                {tab.count}
-              </span>
+                {isUpdating ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : act.variant === 'danger' ? (
+                  <XCircle className="w-3 h-3" />
+                ) : (
+                  <CheckCircle2 className="w-3 h-3" />
+                )}
+                <span>{act.label}</span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setSelectedOrder(order)}
+              title={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
+              className="p-1.5 rounded-lg border border-stone-200 hover:border-[#F37021] text-stone-600 hover:text-[#F37021] cursor-pointer"
+            >
+              <Eye className="w-4 h-4" />
             </button>
-          ))}
-        </div>
-
-        <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={
-              locale === 'en'
-                ? 'Search order code, customer, phone...'
-                : 'Tìm mã đơn, tên khách, SĐT...'
-            }
-            className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-          />
-        </div>
-      </div>
-
-      {/* Data Table */}
-      <div className="bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <TableSkeleton rows={5} />
-        ) : isError ? (
-          <div className="p-12 text-center text-xs text-red-600">
-            {t.ordersPage.errorLoading}
           </div>
-        ) : paginatedOrders.length === 0 ? (
-          <EmptyState
-            icon={<ClipboardList className="w-6 h-6" />}
+        );
+      },
+    },
+  ];
+
+  return (
+    <>
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={!isManagerRole ? 'HQ Order Center' : 'Branch Fulfillment'}
+            badgeExtra={
+              <>
+                {isManagerRole && resolvedBranchName && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
+                    <Store className="w-3 h-3 text-[#F37021]" />
+                    <span>
+                      {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
+                    </span>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
+                </span>
+              </>
+            }
             title={
-              locale === 'en'
-                ? 'No orders match the current filter'
-                : 'Không có đơn hàng nào khớp bộ lọc'
+              !isManagerRole
+                ? locale === 'en'
+                  ? 'All-Branch Order Management'
+                  : 'Quản Lý Đơn Hàng Toàn Hệ Thống'
+                : locale === 'en'
+                ? `Branch Orders${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
+                : `Đơn Hàng Chi Nhánh${resolvedBranchName ? ` — ${resolvedBranchName}` : ''}`
             }
             description={
               locale === 'en'
-                ? 'Try clearing the search query or switching status tabs.'
-                : 'Hãy thử đổi tab trạng thái hoặc xóa từ khóa tìm kiếm.'
+                ? '1-click status transitions, branch dispatching, FEFO batch inspection, and live remaining branch stock.'
+                : 'Duyệt đơn 1-click, điều phối chi nhánh, kiểm tra lô bánh FEFO xuất kho và theo dõi tồn còn lại tại chi nhánh.'
+            }
+            icon={<ClipboardList className="w-6 h-6" />}
+            rightSlot={
+              <>
+                {!isManagerRole && (
+                  <BranchSelect
+                    className="w-full sm:w-60"
+                    triggerClassName="bg-[#F8F7F4]"
+                    ariaLabel="Filter by branch"
+                    value={selectedBranchId || 'ALL'}
+                    onValueChange={(val) => {
+                      setSelectedBranchId(val === 'ALL' ? '' : val);
+                      setPage(1);
+                    }}
+                    branches={branches}
+                    showCity
+                    allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={isFetching}
+                  className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+                  <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+                </button>
+              </>
             }
           />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
-                <tr>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Order Code' : 'Mã Đơn'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Customer' : 'Khách Hàng'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Fulfillment Branch' : 'Chi Nhánh Xử Lý'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Items & FEFO Batch' : 'Món Bánh & Lô FEFO'}
-                  </th>
-                  <th className="px-4 py-3.5 text-right">
-                    {locale === 'en' ? 'Total' : 'Tổng Tiền'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Status' : 'Trạng Thái'}
-                  </th>
-                  <th className="px-4 py-3.5 text-right">
-                    {locale === 'en' ? 'Quick Action' : 'Xử Lý Nhanh'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {paginatedOrders.map((order) => {
-                  const nextActions = getNextActions(order.status);
-                  const isUpdating = updatingOrderId === order.id;
+        }
+        toolbar={
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
+              {[
+                {
+                  id: 'ALL' as const,
+                  label: locale === 'en' ? 'All' : 'Tất cả',
+                  count: tabCounts.ALL,
+                },
+                {
+                  id: 'PENDING_GROUP' as const,
+                  label: locale === 'en' ? 'Pending Approval' : 'Chờ duyệt',
+                  count: tabCounts.PENDING_GROUP,
+                },
+                {
+                  id: 'PREPARING_GROUP' as const,
+                  label: locale === 'en' ? 'Preparing' : 'Đang làm',
+                  count: tabCounts.PREPARING_GROUP,
+                },
+                {
+                  id: 'SHIPPING_GROUP' as const,
+                  label: locale === 'en' ? 'Out for Delivery' : 'Đang giao',
+                  count: tabCounts.SHIPPING_GROUP,
+                },
+                {
+                  id: 'COMPLETED_GROUP' as const,
+                  label: locale === 'en' ? 'Completed' : 'Hoàn thành',
+                  count: tabCounts.COMPLETED_GROUP,
+                },
+                {
+                  id: 'CANCELLED_GROUP' as const,
+                  label: locale === 'en' ? 'Cancelled' : 'Đã hủy',
+                  count: tabCounts.CANCELLED_GROUP,
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    activeTab === tab.id
+                      ? 'bg-[#231812] text-white'
+                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
+                      activeTab === tab.id
+                        ? 'bg-[#F37021] text-white'
+                        : 'bg-stone-200/80 text-stone-700'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
 
-                  return (
-                    <tr key={order.id} className="hover:bg-stone-50/80 transition-colors">
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedOrder(order)}
-                          className="font-mono text-xs font-bold text-[#F37021] hover:underline block cursor-pointer"
-                        >
-                          {order.orderCode}
-                        </button>
-                        <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
-                          <Clock className="w-3 h-3" />
-                          {formatDateTime(order.createdAt, locale)}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-4">
-                        <p className="font-bold text-[#231812] text-xs">
-                          {order.shippingAddress?.recipientName || order.user?.fullName}
-                        </p>
-                        <p className="text-[11px] text-stone-500 font-mono">
-                          {order.shippingAddress?.phone}
-                        </p>
-                        <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
-                          {order.deliveryType} • {order.paymentMethod}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-4 whitespace-nowrap text-xs">
-                        {!order.branchId && !order.branch ? (
-                          <div className="space-y-1.5">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-                              <Store className="w-3 h-3 text-amber-600" />
-                              {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
-                            </span>
-                            <BranchSelect
-                              className="w-48"
-                              triggerClassName="h-8 border-amber-300 text-[11px]"
-                              ariaLabel="Assign branch"
-                              disabled={isUpdating}
-                              value=""
-                              placeholder={
-                                locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
-                              }
-                              onValueChange={(val) => {
-                                if (val) {
-                                  assignBranchMutation.mutate({ orderId: order.id, branchId: val });
-                                }
-                              }}
-                              branches={branches}
-                            />
-                          </div>
-                        ) : (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
-                              <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                              {order.branch
-                                ? getLocalizedBranchName(order.branch, locale)
-                                : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
-                            </span>
-                            {!isManagerRole &&
-                              (order.status === 'PENDING' || order.status === 'PAID') && (
-                                <BranchSelect
-                                  className="w-48"
-                                  triggerClassName="h-8 bg-[#F8F7F4] text-[11px] font-medium"
-                                  ariaLabel="Reassign branch"
-                                  disabled={isUpdating}
-                                  value={order.branchId || order.branch?.id || ''}
-                                  onValueChange={(val) => {
-                                    if (val && val !== order.branchId) {
-                                      assignBranchMutation.mutate({
-                                        orderId: order.id,
-                                        branchId: val,
-                                      });
-                                    }
-                                  }}
-                                  branches={branches}
-                                />
-                              )}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-4 max-w-sm">
-                        <div className="space-y-1.5">
-                          {(order.items ?? []).slice(0, 2).map((item) => {
-                            const remaining = item.currentBranchRemainingQty;
-                            return (
-                              <div key={item.id} className="text-xs flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-[#231812] truncate">
-                                  {item.quantity}x{' '}
-                                  {item.product
-                                    ? getLocalizedProductName(item.product, locale)
-                                    : item.productId}
-                                </span>
-                                {item.batch?.batchCode && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-orange-50 text-[#F37021] border border-orange-200 shrink-0">
-                                    {item.batch.batchCode}
-                                  </span>
-                                )}
-                                {typeof remaining === 'number' && (
-                                  <span
-                                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 tabular-nums ${
-                                      remaining <= 0
-                                        ? 'bg-red-50 text-red-700 border-red-200'
-                                        : remaining <= 5
-                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    }`}
-                                  >
-                                    <Boxes className="w-2.5 h-2.5" />
-                                    {remaining <= 0
-                                      ? t.portalFlow.outOfStockShort
-                                      : `${t.portalFlow.remainingShortPrefix} ${remaining}`}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
-                          {(order.items ?? []).length > 2 && (
-                            <span className="text-[11px] text-stone-400">
-                              +{(order.items ?? []).length - 2}{' '}
-                              {locale === 'en' ? 'more items' : 'món khác'}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-4 text-right whitespace-nowrap font-black text-[#F37021] tabular-nums">
-                        {formatVND(order.totalAmount)}
-                      </td>
-
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border ${STATUS_STYLE[order.status]}`}
-                        >
-                          {t.ordersPage.statuses[order.status]}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {nextActions.map((act) => (
-                            <button
-                              key={act.target}
-                              type="button"
-                              disabled={isUpdating}
-                              onClick={() =>
-                                updateStatusMutation.mutate({
-                                  orderId: order.id,
-                                  status: act.target,
-                                })
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50 ${
-                                act.variant === 'primary'
-                                  ? 'bg-[#231812] hover:bg-[#F37021] text-white'
-                                  : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
-                              }`}
-                            >
-                              {isUpdating ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : act.variant === 'danger' ? (
-                                <XCircle className="w-3 h-3" />
-                              ) : (
-                                <CheckCircle2 className="w-3 h-3" />
-                              )}
-                              <span>{act.label}</span>
-                            </button>
-                          ))}
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrder(order)}
-                            title={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
-                            className="p-1.5 rounded-lg border border-stone-200 hover:border-[#F37021] text-stone-600 hover:text-[#F37021] cursor-pointer"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination Footer */}
-        {totalPages > 1 && (
-          <div className="px-5 py-3.5 border-t border-stone-100 bg-[#F8F7F4] flex items-center justify-between text-xs">
-            <span className="text-stone-500">
-              {locale === 'en'
-                ? `Showing ${(page - 1) * pageSize + 1}-${Math.min(
-                    page * pageSize,
-                    filteredOrders.length
-                  )} of ${filteredOrders.length}`
-                : `Hiển thị ${(page - 1) * pageSize + 1}-${Math.min(
-                    page * pageSize,
-                    filteredOrders.length
-                  )} / ${filteredOrders.length} đơn`}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-              >
-                {t.common.previousPage}
-              </button>
-              <span className="px-2 font-bold">
-                {page} / {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-              >
-                {t.common.nextPage}
-              </button>
+            <div className="relative w-full lg:w-72 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  locale === 'en'
+                    ? 'Search order code, customer, phone...'
+                    : 'Tìm mã đơn, tên khách, SĐT...'
+                }
+                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+              />
             </div>
           </div>
-        )}
-      </div>
+        }
+      >
+        <PortalDataTable<Order>
+          fillHeight
+          stickyHeader
+          columns={orderColumns}
+          data={paginatedOrders}
+          keyExtractor={(order) => order.id}
+          isLoading={isLoading}
+          loadingRows={5}
+          errorState={
+            isError ? (
+              <div className="text-center text-xs text-red-600">
+                {t.ordersPage.errorLoading}
+              </div>
+            ) : undefined
+          }
+          emptyState={
+            <EmptyState
+              icon={<ClipboardList className="w-6 h-6" />}
+              title={
+                locale === 'en'
+                  ? 'No orders match the current filter'
+                  : 'Không có đơn hàng nào khớp bộ lọc'
+              }
+              description={
+                locale === 'en'
+                  ? 'Try clearing the search query or switching status tabs.'
+                  : 'Hãy thử đổi tab trạng thái hoặc xóa từ khóa tìm kiếm.'
+              }
+            />
+          }
+          footer={
+            <TablePagination
+              currentPage={safePage}
+              totalItems={ordersMeta?.total ?? filteredOrders.length}
+              pageSize={pageSize}
+              totalPagesOverride={ordersMeta?.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              itemLabel={locale === 'en' ? 'orders' : 'đơn'}
+            />
+          }
+        />
+      </AdminListShell>
 
       {/* Order Detail Slide-Over Drawer + Printable Packing Slip */}
       {selectedOrder && (
         <div
-          className="fixed inset-0 z-50 flex justify-end"
+          className="fixed inset-0 z-50 flex justify-end overscroll-contain"
           role="dialog"
           aria-modal="true"
         >
@@ -825,9 +854,14 @@ export default function OrdersManagementBoard({
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setSelectedOrder(null)}
           />
-          <div className="relative w-full max-w-xl bg-white h-full shadow-2xl z-10 flex flex-col overflow-hidden">
+          <div
+            ref={orderDrawerRef}
+            tabIndex={-1}
+            {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
+            className="relative w-full max-w-xl bg-white h-dvh max-h-dvh shadow-2xl z-10 flex flex-col overflow-hidden overscroll-contain outline-none"
+          >
             {/* Drawer Header */}
-            <div className="p-5 border-b border-stone-200 bg-[#F8F7F4] flex items-center justify-between">
+            <div className="p-5 shrink-0 border-b border-stone-200 bg-[#F8F7F4] flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <img
                   src={BRAND_ASSETS.logo}
@@ -847,11 +881,22 @@ export default function OrdersManagementBoard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isLoadingPackingSlip}
                   onClick={handlePrintSlip}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{locale === 'en' ? 'Print Slip' : 'In phiếu soạn bánh'}</span>
+                  {isLoadingPackingSlip ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Printer className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isLoadingPackingSlip
+                      ? t.packingSlip.loadingSlip
+                      : locale === 'en'
+                      ? 'Print Slip'
+                      : 'In phiếu soạn bánh'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -864,7 +909,7 @@ export default function OrdersManagementBoard({
             </div>
 
             {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 text-xs">
               {/* Timeline Progression */}
               <div className="space-y-2.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
@@ -1090,7 +1135,41 @@ export default function OrdersManagementBoard({
             </div>
 
             {/* Drawer Footer: Total & Quick Status Switch */}
-            <div className="p-5 border-t border-stone-200 bg-[#F8F7F4] space-y-3">
+            <div className="p-5 shrink-0 border-t border-stone-200 bg-[#F8F7F4] space-y-3">
+              {selectedBreakdown && (
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {locale === 'en' ? 'Items subtotal' : 'Tạm tính bánh'}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {formatVND(selectedBreakdown.itemsSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500 font-semibold">
+                      {locale === 'en' ? 'Shipping fee' : 'Phí giao hàng'}
+                    </span>
+                    <span className="font-bold text-[#231812] tabular-nums">
+                      {selectedBreakdown.shippingFee > 0
+                        ? formatVND(selectedBreakdown.shippingFee)
+                        : locale === 'en'
+                        ? 'Free (Pickup)'
+                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                    </span>
+                  </div>
+                  {selectedBreakdown.discount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500 font-semibold">
+                        {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                      </span>
+                      <span className="font-bold text-emerald-600 tabular-nums">
+                        -{formatVND(selectedBreakdown.discount)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-stone-600">
                   {locale === 'en' ? 'Grand Total' : 'Tổng thanh toán'}
@@ -1126,6 +1205,11 @@ export default function OrdersManagementBoard({
           </div>
         </div>
       )}
-    </div>
+
+      {/* Isolated Printable Bakery Packing Slip (@media print only) */}
+      {selectedOrder && (
+        <PackingSlipPrintSheet order={selectedOrder} slip={packingSlip} />
+      )}
+    </>
   );
 }

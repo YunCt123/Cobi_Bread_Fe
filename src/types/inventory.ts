@@ -1,6 +1,6 @@
 import type { StorageType } from './product';
 
-export type BatchStatus = 'IN_TRANSIT' | 'AVAILABLE' | 'DEPLETED' | 'EXPIRED';
+export type BatchStatus = 'IN_TRANSIT' | 'AVAILABLE' | 'EXPIRED' | 'DISPOSED';
 
 export interface InventoryBatch {
   id: string;
@@ -13,6 +13,13 @@ export interface InventoryBatch {
   expiredAt?: string;
   status?: BatchStatus;
   receivedAt?: string | null;
+  disposedAt?: string | null;
+  disposedById?: string | null;
+  disposalReason?: string | null;
+  disposedBy?: {
+    id: string;
+    fullName: string;
+  } | null;
   createdAt?: string;
   updatedAt?: string;
   product?: {
@@ -92,6 +99,26 @@ export interface ProductBranchAvailabilityItem {
   inTransitQty?: number;
   isAvailable: boolean;
   earliestExpiry?: string | null;
+}
+
+export interface DisposeBatchInput {
+  reason: string;
+}
+
+export interface LowStockProductAlert {
+  branchId: string;
+  branchName?: string;
+  productId: string;
+  productName?: string;
+  sku?: string;
+  availableQty: number;
+}
+
+export interface InventoryAlertsResponse {
+  generatedAt: string;
+  expiringBatches: InventoryBatch[];
+  expiredBatches: InventoryBatch[];
+  lowStockProducts: LowStockProductAlert[];
 }
 
 export type BranchInventoryAvailability = ProductAvailability[];

@@ -221,8 +221,9 @@ export function SelectContent({
     <div
       id={listboxId}
       role="listbox"
+      data-scroll-lock-allow="true"
       className={cn(
-        'absolute z-[70] mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 text-xs text-[#231812] shadow-xl animate-in fade-in zoom-in-95 duration-150',
+        'absolute z-[70] mt-1.5 max-h-64 min-w-full overflow-y-auto overscroll-contain rounded-xl border border-stone-200 bg-white p-1.5 text-xs text-[#231812] shadow-xl animate-in fade-in zoom-in-95 duration-150',
         align === 'end' ? 'right-0' : 'left-0',
         className
       )}

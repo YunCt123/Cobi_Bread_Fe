@@ -95,17 +95,28 @@ export function LocationPromptBanner() {
 
   return (
     <div className="bg-gradient-to-r from-orange-50 via-[#FAF7F2] to-amber-50 border-b border-orange-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-start sm:items-center gap-2.5 text-xs">
-          <div className="w-7 h-7 rounded-xl bg-[#F37021] text-white flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-            <MapPin className="w-3.5 h-3.5" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 text-xs min-w-0">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#F37021] text-white flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+              <MapPin className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-bold text-[#231812] leading-snug">{t.location.bannerTitle}</p>
+              <p className="text-[11px] text-stone-600 hidden md:block">
+                {t.location.bannerDesc}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="font-bold text-[#231812] leading-snug">{t.location.bannerTitle}</p>
-            <p className="text-[11px] text-stone-600 hidden md:block">
-              {t.location.bannerDesc}
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={dismissLocationPrompt}
+            aria-label={t.location.bannerDismissBtn}
+            className="sm:hidden min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-stone-500 hover:text-stone-700 hover:bg-stone-200/50 transition-colors cursor-pointer shrink-0 -mt-1 -mr-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -113,14 +124,14 @@ export function LocationPromptBanner() {
             type="button"
             disabled={isLocating}
             onClick={handleRequestLocation}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
           >
             {isLocating ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
             ) : (
-              <Navigation className="w-3.5 h-3.5" />
+              <Navigation className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>
+            <span className="truncate">
               {isLocating ? t.location.detectingLocation : t.location.bannerAllowBtn}
             </span>
           </button>
@@ -128,7 +139,7 @@ export function LocationPromptBanner() {
           <button
             type="button"
             onClick={openLocationModal}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer text-center"
           >
             {t.location.bannerManualBtn}
           </button>
@@ -137,7 +148,7 @@ export function LocationPromptBanner() {
             type="button"
             onClick={dismissLocationPrompt}
             aria-label={t.location.bannerDismissBtn}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/50 transition-colors cursor-pointer"
+            className="hidden sm:flex min-w-[36px] min-h-[36px] items-center justify-center rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-200/50 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

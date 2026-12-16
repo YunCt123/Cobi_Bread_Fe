@@ -25,11 +25,10 @@ import {
   LogIn,
   Mail,
   MapPin,
-  Copy,
-  Check,
   Minus,
   Plus,
 } from 'lucide-react';
+import { BankTransferVnpayPanel } from '@/components/storefront/BankTransferVnpayPanel';
 import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
@@ -55,6 +54,19 @@ import {
   getLocalizedBranchAddress,
 } from '@/i18n';
 
+// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
+// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
+// (BE tính: totalAmount = subtotal - discount + shippingFee).
+function getOrderBreakdown(order: Order) {
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, it) => sum + it.quantity * it.unitPrice,
+    0,
+  );
+  const discount = order.discountAmount ?? 0;
+  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
+  return { itemsSubtotal, discount, shippingFee };
+}
+
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
   const {
@@ -75,7 +87,6 @@ export default function CheckoutPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
   const [isVerifyingStock, setIsVerifyingStock] = useState(false);
-  const [copiedBankMemo, setCopiedBankMemo] = useState(false);
 
   const safeItems = useMemo(() => (mounted ? items : []), [mounted, items]);
   const activeBranch = mounted ? selectedBranch : null;
@@ -358,22 +369,12 @@ export default function CheckoutPage() {
     return t.checkoutPage.pickupMethodName;
   };
 
-  const handleCopyTransferMemo = async (memo: string) => {
-    try {
-      await navigator.clipboard.writeText(memo);
-      setCopiedBankMemo(true);
-      toast.success(t.checkoutFlow.bankCopiedToast);
-      setTimeout(() => setCopiedBankMemo(false), 2000);
-    } catch {
-      toast.error(t.checkoutPage.orderErrorFallback);
-    }
-  };
-
   if (createdOrder) {
     const transferMemo = `COBI ${createdOrder.orderCode}`;
+    const createdBreakdown = getOrderBreakdown(createdOrder);
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6 py-16">
-        <div className="bg-white rounded-3xl p-8 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4 sm:p-6 py-12 sm:py-16">
+        <div className="bg-white rounded-3xl p-6 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
           <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-9 h-9" />
           </div>
@@ -421,6 +422,32 @@ export default function CheckoutPage() {
               <span className="text-stone-500">{t.checkoutPage.paymentSelectedLabel}</span>
               <span className="font-bold font-mono">{createdOrder.paymentMethod}</span>
             </div>
+            <div className="flex justify-between">
+              <span className="text-stone-500">{t.checkoutPage.subtotalBread}</span>
+              <span className="font-bold">
+                {formatVND(createdBreakdown.itemsSubtotal, locale)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-stone-500">{t.checkoutPage.shippingFee}</span>
+              <span className="font-bold">
+                {createdBreakdown.shippingFee > 0
+                  ? formatVND(createdBreakdown.shippingFee, locale)
+                  : locale === 'en'
+                  ? 'Free (Pickup)'
+                  : 'Miễn phí (Nhận tại cửa hàng)'}
+              </span>
+            </div>
+            {createdBreakdown.discount > 0 && (
+              <div className="flex justify-between">
+                <span className="text-stone-500">
+                  {locale === 'en' ? 'Discount' : 'Giảm giá'}
+                </span>
+                <span className="font-bold text-emerald-600">
+                  -{formatVND(createdBreakdown.discount, locale)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between pt-2 border-t border-stone-200">
               <span className="text-stone-500 font-bold">{t.checkoutPage.totalLabel}</span>
               <span className="font-black text-[#F37021] text-sm">
@@ -430,53 +457,7 @@ export default function CheckoutPage() {
           </div>
 
           {createdOrder.paymentMethod === 'BANK_TRANSFER' && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-left text-xs space-y-2">
-              <p className="font-bold text-[#231812] flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-[#F37021]" />
-                <span>{t.checkoutFlow.bankBoxTitle}</span>
-              </p>
-              <div className="space-y-1 text-stone-700">
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankNameLabel}</span>{' '}
-                  <strong>{t.checkoutFlow.bankNameValue}</strong>
-                </p>
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankAccountLabel}</span>{' '}
-                  <strong className="font-mono text-[#231812]">
-                    {t.checkoutFlow.bankAccountValue}
-                  </strong>
-                </p>
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankHolderLabel}</span>{' '}
-                  <strong>{t.checkoutFlow.bankHolderValue}</strong>
-                </p>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-stone-400 block">
-                    {t.checkoutFlow.bankMemoLabel}
-                  </span>
-                  <span className="font-mono font-black text-sm text-[#F37021]">
-                    {transferMemo}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyTransferMemo(transferMemo)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold transition-colors cursor-pointer"
-                >
-                  {copiedBankMemo ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-300" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{t.checkoutFlow.bankCopyMemoBtn}</span>
-                </button>
-              </div>
-              <p className="text-[11px] text-amber-900 leading-relaxed">
-                {t.checkoutFlow.bankStatusNote}
-              </p>
-            </div>
+            <BankTransferVnpayPanel order={createdOrder} />
           )}
 
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
@@ -503,8 +484,8 @@ export default function CheckoutPage() {
 
   if (mounted && safeItems.length === 0) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center space-y-4 border border-stone-200 shadow-xs">
+      <div className="min-h-[70vh] bg-[#FAF7F2] flex items-center justify-center px-4 py-10 sm:p-6">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-4 border border-stone-200 shadow-xs">
           <div className="w-16 h-16 bg-orange-50 text-[#F37021] rounded-full flex items-center justify-center mx-auto">
             <ShoppingBag className="w-8 h-8" />
           </div>
@@ -514,7 +495,7 @@ export default function CheckoutPage() {
           <p className="text-xs text-stone-500">{t.checkoutPage.emptyDesc}</p>
           <Link
             href="/products"
-            className="inline-block px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 rounded-full bg-[#F37021] text-white text-xs font-bold hover:bg-[#D95D14]"
           >
             {t.checkoutPage.viewMenuBtn}
           </Link>
@@ -617,12 +598,12 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
           {/* LEFT: Branch, Customer, Delivery & 2-Method Payment Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-7 space-y-6">
+          <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-7 space-y-6 min-w-0">
             {/* Selected Branch Verification Banner */}
             <div
-              className={`rounded-3xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              className={`rounded-3xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                 activeBranch
                   ? 'bg-white border-stone-200/80 shadow-xs'
                   : 'bg-amber-50 border-amber-300'
@@ -672,7 +653,7 @@ export default function CheckoutPage() {
               <button
                 type="button"
                 onClick={openLocationModal}
-                className="px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors shrink-0 self-start sm:self-center cursor-pointer"
               >
                 {activeBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
               </button>
@@ -736,7 +717,7 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-8 shadow-xs space-y-6">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-8 shadow-xs space-y-6">
               {/* Delivery Types (EXPRESS_NOW / SCHEDULED / PICKUP) */}
               <div className="space-y-3">
                 <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
@@ -1006,8 +987,8 @@ export default function CheckoutPage() {
           </form>
 
           {/* RIGHT: Order Summary Sticky with Branch Stock Verification */}
-          <div className="lg:col-span-5">
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-7 shadow-xs space-y-5 sticky top-24">
+          <div className="lg:col-span-5 min-w-0">
+            <div className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-7 shadow-xs space-y-5 lg:sticky lg:top-24">
               <div className="flex items-center justify-between border-b border-stone-100 pb-3.5">
                 <h2 className="font-display text-lg font-bold text-[#231812]">
                   {t.checkoutPage.summaryHeading} ({safeItems.length} {t.cart.itemsUnit})
@@ -1089,11 +1070,11 @@ export default function CheckoutPage() {
                                 handleSummaryQtyChange(item.productId, item.quantity - 1)
                               }
                               aria-label="Decrease quantity"
-                              className="p-1 hover:bg-stone-200 text-stone-700 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center hover:bg-stone-200 text-stone-700 cursor-pointer"
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="w-7 text-center font-bold text-[11px] text-[#231812]">
+                            <span className="w-7 text-center font-bold text-xs text-[#231812]">
                               {item.quantity}
                             </span>
                             <button
@@ -1107,9 +1088,9 @@ export default function CheckoutPage() {
                                 handleSummaryQtyChange(item.productId, item.quantity + 1)
                               }
                               aria-label="Increase quantity"
-                              className="p-1 hover:bg-stone-200 disabled:opacity-40 text-stone-700 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center hover:bg-stone-200 disabled:opacity-40 text-stone-700 cursor-pointer"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>

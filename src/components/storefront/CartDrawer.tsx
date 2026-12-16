@@ -143,9 +143,9 @@ export default function CartDrawer() {
       />
 
       {/* Drawer Panel */}
-      <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
+      <div className="relative w-full max-w-[100vw] sm:max-w-md bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
         {/* Drawer Header */}
-        <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-[#FAF7F2]">
+        <div className="p-4 sm:p-5 border-b border-stone-200 flex items-center justify-between bg-[#FAF7F2]">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#231812] text-[#FAF7F2] flex items-center justify-center font-bold">
               <ShoppingBag className="w-4 h-4" />
@@ -175,7 +175,7 @@ export default function CartDrawer() {
               type="button"
               onClick={closeCart}
               aria-label={t.common.close}
-              className="p-2 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 transition-colors cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center rounded-xl text-stone-500 hover:text-stone-700 hover:bg-stone-200/60 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -196,7 +196,7 @@ export default function CartDrawer() {
               closeCart();
               openLocationModal();
             }}
-            className="text-[11px] font-bold text-[#F37021] hover:underline shrink-0 cursor-pointer"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#F37021] hover:bg-orange-50 shrink-0 cursor-pointer"
           >
             {selectedBranch ? t.location.changeBranchBtn : t.location.selectBranchBtn}
           </button>
@@ -276,11 +276,11 @@ export default function CartDrawer() {
                         <button
                           type="button"
                           onClick={() => removeItem(item.productId)}
-                          className="text-stone-400 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                          className="w-9 h-9 flex items-center justify-center rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
                           title={t.cart.removeItem}
                           aria-label={t.cart.removeItem}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
 
@@ -331,9 +331,9 @@ export default function CartDrawer() {
                               handleSafeQtyChange(item.productId, item.quantity - 1)
                             }
                             aria-label="Decrease quantity"
-                            className="p-1 hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
                           <input
                             type="number"
@@ -361,9 +361,9 @@ export default function CartDrawer() {
                               handleSafeQtyChange(item.productId, item.quantity + 1)
                             }
                             aria-label="Increase quantity"
-                            className="p-1 hover:bg-stone-200 disabled:opacity-40 text-stone-700 transition-colors cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center hover:bg-stone-200 disabled:opacity-40 text-stone-700 transition-colors cursor-pointer"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>

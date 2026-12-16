@@ -53,6 +53,14 @@ function extractUsersList(raw: unknown): User[] {
   return [];
 }
 
+export interface UsersMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  roleCounts: Record<string, number>;
+}
+
 export const userService = {
   getAll: async (params?: {
     role?: string;
@@ -66,6 +74,23 @@ export const userService = {
       params: cleanParams && Object.keys(cleanParams).length > 0 ? cleanParams : undefined,
     });
     return extractUsersList(data);
+  },
+
+  getAllPaged: async (params: {
+    role?: string;
+    branchId?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: User[]; meta: UsersMeta }> => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const { data } = await api.get<{ data: User[]; meta: UsersMeta }>(
+      API_ENDPOINTS.USERS.BASE,
+      { params: cleanParams }
+    );
+    return data;
   },
 
   getMyProfile: async (): Promise<User> => {

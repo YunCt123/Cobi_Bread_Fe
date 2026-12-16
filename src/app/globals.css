@@ -20,12 +20,23 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow-x: clip;
+}
+
+/* Hide scrollbars cleanly inside horizontal strip containers */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Editorial & Headline display font (Lora Vietnamese subset with clean diacritics) */
@@ -48,4 +59,64 @@ body {
   background: rgba(250, 247, 242, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+/* Dedicated print layout: isolate ONLY the bakery packing slip sheet */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  body.cobi-printing-slip * {
+    visibility: hidden !important;
+  }
+
+  body.cobi-printing-slip #cobi-packing-slip-sheet,
+  body.cobi-printing-slip #cobi-packing-slip-sheet * {
+    visibility: visible !important;
+  }
+
+  body.cobi-printing-slip #cobi-packing-slip-sheet {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    z-index: 99999 !important;
+  }
+}
+
+/* Admin table scroll area: always-visible thin scrollbar so staff can see
+   that only the table body scrolls while header/filters stay fixed. */
+.admin-table-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 83, 9, 0.45) rgba(231, 229, 228, 0.6);
+}
+.admin-table-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.admin-table-scroll::-webkit-scrollbar-track {
+  background: rgba(231, 229, 228, 0.6);
+}
+.admin-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(180, 83, 9, 0.45);
+  border-radius: 999px;
+  border: 2px solid rgba(248, 247, 244, 1);
+}
+.admin-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(243, 112, 33, 0.75);
 }
