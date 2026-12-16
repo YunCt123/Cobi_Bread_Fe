@@ -28,20 +28,20 @@ import { BRAND_ASSETS } from '@/data/cobi-content';
 const DEMO_ACCOUNTS = [
   {
     role: 'Customer',
-    email: 'customer@cobibread.vn',
-    password: 'Password123!',
+    email: 'yunct1234@gmail.com',
+    password: '123123',
     badge: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30 hover:bg-emerald-500/25',
   },
   {
     role: 'Manager',
     email: 'manager.hcm1@cobibread.vn',
-    password: 'Password123!',
+    password: '123456',
     badge: 'bg-sky-500/15 text-sky-200 border-sky-400/30 hover:bg-sky-500/25',
   },
   {
     role: 'Admin',
-    email: 'admin@cobibread.vn',
-    password: 'Password123!',
+    email: 'admin@cobibread.com',
+    password: '123456',
     badge: 'bg-amber-500/15 text-amber-200 border-amber-400/30 hover:bg-amber-500/25',
   },
 ];

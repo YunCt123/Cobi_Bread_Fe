@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   Mail,
   Lock,
@@ -29,6 +31,7 @@ type FocusedField = 'fullName' | 'email' | 'phone' | 'password' | null;
 
 export function RegisterForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setAuth = useAuthStore((s) => s.setAuth);
   const { t, locale, setLocale } = useTranslation();
 
@@ -44,16 +47,36 @@ export function RegisterForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const trimmedPhone = phone.trim();
+    if (trimmedPhone && !/^[0-9+\-\s().]{8,18}$/.test(trimmedPhone)) {
+      setError(
+        locale === 'en'
+          ? 'Please enter a valid phone number (8–18 digits).'
+          : 'Vui lòng nhập số điện thoại hợp lệ (8–18 ký tự số).'
+      );
+      return;
+    }
+
     setIsLoading(true);
 
     try {
       const res = await authApi.register({
-        fullName,
-        email,
+        fullName: fullName.trim(),
+        email: email.trim(),
         password,
-        phone: phone.trim() || undefined,
+        ...(trimmedPhone ? { phone: trimmedPhone } : {}),
       });
-      setAuth(res.user, res.accessToken || '');
+      const syncedUser = {
+        ...res.user,
+        phone: res.user.phone ?? (trimmedPhone || null),
+      };
+      setAuth(syncedUser, res.accessToken || '');
+      queryClient.removeQueries({ queryKey: ['my-profile'] });
+      toast.success(
+        locale === 'en'
+          ? 'Account created! Welcome to Cobi Bread.'
+          : 'Đăng ký tài khoản thành công! Chào mừng đến với Cobi Bread.'
+      );
       router.push('/');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string | string[] } } };

@@ -22,12 +22,13 @@ import {
 export function ProfileForm() {
   const queryClient = useQueryClient();
   const { t, locale } = useTranslation();
-  const { user } = useAuthStore();
+  const { user, updateUser } = useAuthStore();
   const { selectedBranch } = useBranchStore();
 
   const { data: profile, isLoading } = useQuery({
-    queryKey: ['my-profile'],
+    queryKey: ['my-profile', user?.id ?? 'guest'],
     queryFn: () => userService.getMyProfile(),
+    enabled: Boolean(user),
   });
 
   const activeUser = profile || user;
@@ -74,7 +75,10 @@ export function ProfileForm() {
         fullName: values.fullName.trim(),
         phone: values.phone.trim(),
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      if (updated) {
+        updateUser(updated);
+      }
       queryClient.invalidateQueries({ queryKey: ['my-profile'] });
       toast.success(t.profilePage.saveSuccessToast);
     },

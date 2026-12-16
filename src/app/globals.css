@@ -60,3 +60,34 @@ body {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
+
+/* Dedicated print layout: isolate ONLY the bakery packing slip sheet */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body.cobi-printing-slip * {
+    visibility: hidden !important;
+  }
+
+  body.cobi-printing-slip #cobi-packing-slip-sheet,
+  body.cobi-printing-slip #cobi-packing-slip-sheet * {
+    visibility: visible !important;
+  }
+
+  body.cobi-printing-slip #cobi-packing-slip-sheet {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    z-index: 99999 !important;
+  }
+}

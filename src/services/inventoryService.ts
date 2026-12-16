@@ -5,6 +5,7 @@ import type {
   BatchStatus,
   BranchAvailabilitySnapshot,
   CreateInventoryBatchInput,
+  InventoryAlertsResponse,
   InventoryBatch,
   ProductAvailability,
 } from '@/types/inventory';
@@ -78,6 +79,34 @@ export const inventoryService = {
       return data.data;
     }
     return data as InventoryBatch;
+  },
+
+  disposeBatch: async (id: string, reason: string): Promise<InventoryBatch> => {
+    const { data } = await api.post<InventoryBatch | { data?: InventoryBatch }>(
+      API_ENDPOINTS.INVENTORY.DISPOSE_BATCH(id),
+      { reason: reason.trim() }
+    );
+    if (data && typeof data === 'object' && 'data' in data && data.data) {
+      return data.data;
+    }
+    return data as InventoryBatch;
+  },
+
+  getAlerts: async (branchId?: string): Promise<InventoryAlertsResponse> => {
+    const { data } = await api.get<InventoryAlertsResponse | { data?: InventoryAlertsResponse }>(
+      API_ENDPOINTS.INVENTORY.ALERTS,
+      { params: branchId ? { branchId } : undefined }
+    );
+    const payload =
+      data && typeof data === 'object' && 'data' in data && data.data
+        ? data.data
+        : (data as InventoryAlertsResponse);
+    return {
+      generatedAt: payload?.generatedAt || new Date().toISOString(),
+      expiringBatches: Array.isArray(payload?.expiringBatches) ? payload.expiringBatches : [],
+      expiredBatches: Array.isArray(payload?.expiredBatches) ? payload.expiredBatches : [],
+      lowStockProducts: Array.isArray(payload?.lowStockProducts) ? payload.lowStockProducts : [],
+    };
   },
 
   updateBatchStatus: async (id: string, status: BatchStatus): Promise<InventoryBatch> => {

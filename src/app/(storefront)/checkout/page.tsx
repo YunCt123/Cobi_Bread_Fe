@@ -25,11 +25,10 @@ import {
   LogIn,
   Mail,
   MapPin,
-  Copy,
-  Check,
   Minus,
   Plus,
 } from 'lucide-react';
+import { BankTransferVnpayPanel } from '@/components/storefront/BankTransferVnpayPanel';
 import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
@@ -75,7 +74,6 @@ export default function CheckoutPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
   const [isVerifyingStock, setIsVerifyingStock] = useState(false);
-  const [copiedBankMemo, setCopiedBankMemo] = useState(false);
 
   const safeItems = useMemo(() => (mounted ? items : []), [mounted, items]);
   const activeBranch = mounted ? selectedBranch : null;
@@ -358,22 +356,10 @@ export default function CheckoutPage() {
     return t.checkoutPage.pickupMethodName;
   };
 
-  const handleCopyTransferMemo = async (memo: string) => {
-    try {
-      await navigator.clipboard.writeText(memo);
-      setCopiedBankMemo(true);
-      toast.success(t.checkoutFlow.bankCopiedToast);
-      setTimeout(() => setCopiedBankMemo(false), 2000);
-    } catch {
-      toast.error(t.checkoutPage.orderErrorFallback);
-    }
-  };
-
   if (createdOrder) {
-    const transferMemo = `COBI ${createdOrder.orderCode}`;
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6 py-16">
-        <div className="bg-white rounded-3xl p-8 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4 sm:p-6 py-12 sm:py-16">
+        <div className="bg-white rounded-3xl p-6 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
           <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-9 h-9" />
           </div>
@@ -430,53 +416,7 @@ export default function CheckoutPage() {
           </div>
 
           {createdOrder.paymentMethod === 'BANK_TRANSFER' && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-left text-xs space-y-2">
-              <p className="font-bold text-[#231812] flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-[#F37021]" />
-                <span>{t.checkoutFlow.bankBoxTitle}</span>
-              </p>
-              <div className="space-y-1 text-stone-700">
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankNameLabel}</span>{' '}
-                  <strong>{t.checkoutFlow.bankNameValue}</strong>
-                </p>
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankAccountLabel}</span>{' '}
-                  <strong className="font-mono text-[#231812]">
-                    {t.checkoutFlow.bankAccountValue}
-                  </strong>
-                </p>
-                <p>
-                  <span className="text-stone-500">{t.checkoutFlow.bankHolderLabel}</span>{' '}
-                  <strong>{t.checkoutFlow.bankHolderValue}</strong>
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2.5">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase text-stone-400 block">
-                    {t.checkoutFlow.bankMemoLabel}
-                  </span>
-                  <span className="font-mono font-black text-sm text-[#F37021] break-all">
-                    {transferMemo}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyTransferMemo(transferMemo)}
-                  className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
-                >
-                  {copiedBankMemo ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-300" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{t.checkoutFlow.bankCopyMemoBtn}</span>
-                </button>
-              </div>
-              <p className="text-[11px] text-amber-900 leading-relaxed">
-                {t.checkoutFlow.bankStatusNote}
-              </p>
-            </div>
+            <BankTransferVnpayPanel order={createdOrder} />
           )}
 
           <div className="flex flex-col sm:flex-row gap-3 pt-1">

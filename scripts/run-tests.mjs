@@ -58,3 +58,4 @@ requireFn(path.join(srcDir, '__tests__', 'qr-and-upload.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'b2b-rfq.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'branch-stock-order.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'realtime-and-availability.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'phase2-contracts.test.ts'));

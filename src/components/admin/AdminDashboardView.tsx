@@ -43,11 +43,18 @@ import { PortalShell } from '@/components/layout/PortalShell';
 import { PortalPageHeader } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { analyticsApi } from '@/services';
-import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
+import { getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { useTranslation } from '@/i18n';
+import {
+  CATEGORY_DONUT_COLORS,
+  ChartEmptyState,
+  DASHBOARD_CHART_COLORS,
+  DashboardChartTooltip,
+  formatCompactVndAxis,
+} from '@/components/admin/DashboardChartPrimitives';
 
-const PIE_COLORS = ['#F37021', '#231812', '#D97706', '#059669', '#0284C7', '#7C3AED'];
+const PIE_COLORS = CATEGORY_DONUT_COLORS;
 
 export function AdminDashboardView() {
   const router = useRouter();
@@ -109,12 +116,19 @@ export function AdminDashboardView() {
   }
 
   const kpis = analytics?.kpis;
-  const dailyRevenueSeries = analytics?.dailyRevenue ?? analytics?.revenueSeries ?? [];
+  const dailyRevenueSeries = analytics?.revenueSeries ?? analytics?.dailyRevenue ?? [];
   const branchComparisonSeries = analytics?.branchComparison ?? [];
-  const categoryRevenueSeries = analytics?.categoryRevenue ?? analytics?.categoryBreakdown ?? [];
+  const categoryRevenueSeries = (analytics?.categoryBreakdown ?? analytics?.categoryRevenue ?? []).filter(
+    (c) => Number(c.revenue ?? 0) > 0 || Number(c.percentage ?? 0) > 0
+  );
   const trafficSeriesData = analytics?.trafficSeries ?? [];
   const topProductsList = analytics?.topProducts ?? [];
-  const maxProductRev = Math.max(...topProductsList.map((p) => Number(p?.revenue ?? 0)), 1);
+  const orderStatusBreakdown = analytics?.orderStatusBreakdown ?? [];
+  const paymentMethodBreakdown = analytics?.paymentMethodBreakdown ?? [];
+  const maxProductUnits = Math.max(
+    ...topProductsList.map((p) => Number(p?.quantitySold ?? p?.unitsSold ?? 0)),
+    1
+  );
 
   const handleRefresh = async () => {
     const res = await refetch();
@@ -335,13 +349,20 @@ export function AdminDashboardView() {
                 <p className="text-xl font-black text-red-600 tabular-nums">
                   {formatNumber(kpis?.expiringBatchesCount)}{' '}
                   <span className="text-xs font-semibold">
-                    {locale === 'en' ? 'batches' : 'lô bánh'}
+                    {locale === 'en' ? 'near-expiry' : 'lô cận date'}
                   </span>
                 </p>
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F37021] group-hover:underline mt-1">
-                  <span>{locale === 'en' ? 'Inspect FEFO Stock' : 'Kiểm tra kho FEFO'}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </span>
+                {Number(kpis?.expiredBatchesCount ?? 0) > 0 ? (
+                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200 text-[10px] font-extrabold tabular-nums">
+                    {formatNumber(kpis?.expiredBatchesCount)}{' '}
+                    {locale === 'en' ? 'expired awaiting disposal' : 'lô hết hạn chờ hủy'}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F37021] group-hover:underline mt-1">
+                    <span>{locale === 'en' ? 'Inspect FEFO Stock' : 'Kiểm tra kho FEFO'}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </div>
             </Link>
           </div>
@@ -367,139 +388,168 @@ export function AdminDashboardView() {
             </div>
 
             <div className="h-72 w-full">
-              {mounted && analytics ? (
+              {!mounted || isLoading ? (
+                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
+              ) : dailyRevenueSeries.length === 0 ? (
+                <ChartEmptyState
+                  message={
+                    locale === 'en'
+                      ? 'No revenue data recorded for this period yet.'
+                      : 'Chưa có dữ liệu doanh thu trong khoảng thời gian này.'
+                  }
+                />
+              ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
                     data={dailyRevenueSeries}
-                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                    margin={{ top: 10, right: 16, left: 4, bottom: 4 }}
                   >
                     <defs>
                       <linearGradient id="cobiRevGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#F37021" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#F37021" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.32} />
+                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F0ECE6" />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={DASHBOARD_CHART_COLORS.grid}
+                    />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 11, fill: '#78716C' }}
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
                       tickLine={false}
+                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
+                      minTickGap={20}
                     />
                     <YAxis
-                      tick={{ fontSize: 11, fill: '#78716C' }}
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
                       tickLine={false}
-                      tickFormatter={(v) => `${Math.round(Number(v) / 1000000)}M`}
+                      axisLine={false}
+                      width={52}
+                      tickFormatter={formatCompactVndAxis}
                     />
                     <Tooltip
-                      formatter={(val) => [
-                        formatVND(Number(val)),
-                        locale === 'en' ? 'Revenue' : 'Doanh thu',
-                      ]}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #E7E5E4',
-                        fontSize: '12px',
-                      }}
+                      content={
+                        <DashboardChartTooltip
+                          currencyKeys={['revenue', 'paidRevenue']}
+                          unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
+                        />
+                      }
+                    />
+                    <Legend
+                      iconType="circle"
+                      wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
                     />
                     <Area
                       type="monotone"
                       dataKey="revenue"
-                      stroke="#F37021"
+                      name={locale === 'en' ? 'Total Revenue' : 'Tổng doanh thu'}
+                      stroke={DASHBOARD_CHART_COLORS.primary}
                       strokeWidth={2.5}
+                      activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
                       fillOpacity={1}
                       fill="url(#cobiRevGrad)"
                     />
+                    {dailyRevenueSeries.some((d) => d.paidRevenue !== undefined) && (
+                      <Area
+                        type="monotone"
+                        dataKey="paidRevenue"
+                        name={locale === 'en' ? 'Paid Revenue' : 'Doanh thu đã thanh toán'}
+                        stroke={DASHBOARD_CHART_COLORS.teal}
+                        strokeWidth={2}
+                        strokeDasharray="4 4"
+                        fillOpacity={0}
+                      />
+                    )}
                   </AreaChart>
                 </ResponsiveContainer>
-              ) : (
-                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
               )}
             </div>
           </div>
 
-          {/* Chart 2: Bar Chart — Branch Revenue & Orders Comparison */}
+          {/* Chart 2: Horizontal Bar Chart — Branch Revenue & Orders Comparison */}
           <div className="lg:col-span-5 bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[#231812]">
                   {locale === 'en'
-                    ? '5-Branch Revenue & Orders'
-                    : 'So Sánh Doanh Thu & Đơn 5 Chi Nhánh'}
+                    ? 'Branch Revenue Comparison'
+                    : 'So Sánh Doanh Thu Theo Chi Nhánh'}
                 </h2>
                 <p className="text-xs text-stone-500">
                   {locale === 'en'
-                    ? 'Performance breakdown across 5 Cobi Bread locations'
-                    : 'Đối chiếu hiệu suất kinh doanh giữa 5 cửa hàng'}
+                    ? 'Performance across active Cobi Bread locations'
+                    : 'Đối chiếu doanh thu & số đơn giữa các chi nhánh'}
                 </p>
               </div>
               <Link
                 href="/admin/branches"
-                className="text-xs font-bold text-[#F37021] hover:underline"
+                className="text-xs font-bold text-[#F37021] hover:underline shrink-0"
               >
                 {locale === 'en' ? 'Manage →' : 'Chi tiết →'}
               </Link>
             </div>
 
             <div className="h-72 w-full">
-              {mounted && analytics ? (
+              {!mounted || isLoading ? (
+                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
+              ) : branchComparisonSeries.length === 0 ? (
+                <ChartEmptyState
+                  message={
+                    locale === 'en'
+                      ? 'No branch performance data yet.'
+                      : 'Chưa có số liệu so sánh giữa các chi nhánh.'
+                  }
+                />
+              ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={branchComparisonSeries}
-                    margin={{ top: 10, right: 10, left: 0, bottom: 20 }}
+                    layout="vertical"
+                    margin={{ top: 6, right: 20, left: 8, bottom: 6 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F0ECE6" />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      horizontal={false}
+                      stroke={DASHBOARD_CHART_COLORS.grid}
+                    />
                     <XAxis
-                      dataKey="branchName"
-                      tick={{ fontSize: 10, fill: '#57534E' }}
-                      interval={0}
-                      angle={-15}
-                      textAnchor="end"
+                      type="number"
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
+                      tickLine={false}
+                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
+                      tickFormatter={formatCompactVndAxis}
                     />
                     <YAxis
-                      yAxisId="left"
-                      tick={{ fontSize: 10, fill: '#78716C' }}
-                      tickFormatter={(v) => `${Math.round(Number(v) / 1000000)}M`}
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      tick={{ fontSize: 10, fill: '#78716C' }}
+                      type="category"
+                      dataKey={locale === 'en' ? 'branchNameEn' : 'branchName'}
+                      width={118}
+                      tick={{ fontSize: 11, fill: '#231812', fontWeight: 600 }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v) => {
+                        const s = String(v ?? '');
+                        return s.length > 16 ? `${s.slice(0, 15)}…` : s;
+                      }}
                     />
                     <Tooltip
-                      formatter={(val, name) => {
-                        if (name === 'revenue' || name === 'Doanh thu' || name === 'Revenue') {
-                          return [formatVND(Number(val)), locale === 'en' ? 'Revenue' : 'Doanh thu'];
-                        }
-                        return [
-                          `${val} ${locale === 'en' ? 'orders' : 'đơn'}`,
-                          locale === 'en' ? 'Orders' : 'Số đơn',
-                        ];
-                      }}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #E7E5E4',
-                        fontSize: '12px',
-                      }}
+                      content={
+                        <DashboardChartTooltip
+                          currencyKeys={['revenue']}
+                          unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
+                        />
+                      }
                     />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <Bar
-                      yAxisId="left"
                       dataKey="revenue"
                       name={locale === 'en' ? 'Revenue' : 'Doanh thu'}
-                      fill="#F37021"
-                      radius={[6, 6, 0, 0]}
-                    />
-                    <Bar
-                      yAxisId="right"
-                      dataKey="orders"
-                      name={locale === 'en' ? 'Orders' : 'Số đơn'}
-                      fill="#231812"
-                      radius={[6, 6, 0, 0]}
+                      fill={DASHBOARD_CHART_COLORS.primary}
+                      radius={[0, 8, 8, 0]}
+                      barSize={20}
                     />
                   </BarChart>
                 </ResponsiveContainer>
-              ) : (
-                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
               )}
             </div>
           </div>
@@ -522,120 +572,206 @@ export function AdminDashboardView() {
               </p>
             </div>
 
-            <div className="h-72 w-full">
-              {mounted && analytics ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={categoryRevenueSeries}
-                      dataKey="revenue"
-                      nameKey={locale === 'en' ? 'nameEn' : 'name'}
-                      cx="50%"
-                      cy="48%"
-                      innerRadius={56}
-                      outerRadius={88}
-                      paddingAngle={3}
+            {!mounted || isLoading ? (
+              <div className="h-72 rounded-xl bg-stone-100 animate-pulse" />
+            ) : categoryRevenueSeries.length === 0 ? (
+              <div className="h-72">
+                <ChartEmptyState
+                  message={
+                    locale === 'en'
+                      ? 'No category sales distribution in this period.'
+                      : 'Chưa có doanh thu theo danh mục trong kỳ.'
+                  }
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-6 h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={categoryRevenueSeries}
+                        dataKey="revenue"
+                        nameKey={locale === 'en' ? 'nameEn' : 'name'}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={80}
+                        paddingAngle={3}
+                        stroke="#ffffff"
+                        strokeWidth={2}
+                      >
+                        {categoryRevenueSeries.map((entry, idx) => (
+                          <Cell
+                            key={entry.categoryId || idx}
+                            fill={PIE_COLORS[idx % PIE_COLORS.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        content={<DashboardChartTooltip currencyKeys={['revenue']} />}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="sm:col-span-6 space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                  {categoryRevenueSeries.map((entry, idx) => (
+                    <div
+                      key={entry.categoryId || idx}
+                      className="flex items-center justify-between gap-2 text-xs"
                     >
-                      {categoryRevenueSeries.map((entry, idx) => (
-                        <Cell key={entry.categoryId} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(val) => [
-                        formatVND(Number(val)),
-                        locale === 'en' ? 'Revenue' : 'Doanh thu',
-                      ]}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #E7E5E4',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Legend
-                      wrapperStyle={{ fontSize: '11px' }}
-                      formatter={(value) => String(value ?? "")}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
-              )}
-            </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
+                        />
+                        <span className="font-semibold text-[#231812] truncate">
+                          {locale === 'en' && entry.nameEn ? entry.nameEn : entry.name}
+                        </span>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-extrabold text-[#231812] tabular-nums">
+                          {formatPercent(entry.percentage, 1)}%
+                        </span>
+                        <span className="block text-[10px] text-stone-500 tabular-nums">
+                          {formatCompactVndAxis(entry.revenue)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Chart 4: Line Chart — Traffic Visitors & Orders */}
           <div className="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-4">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#231812]">
-                {locale === 'en'
-                  ? 'Daily Storefront Traffic & Orders'
-                  : 'Lưu Lượng Truy Cập (Traffic) & Số Đơn Hàng Theo Ngày'}
-              </h2>
-              <p className="text-xs text-stone-500">
-                {locale === 'en'
-                  ? 'Daily visitors vs completed orders conversion trend'
-                  : 'Tương quan giữa số lượt khách truy cập và đơn đặt bánh thành công'}
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                  {locale === 'en'
+                    ? 'Daily Storefront Traffic & Orders'
+                    : 'Lưu Lượng Truy Cập (Traffic) & Số Đơn Hàng Theo Ngày'}
+                </h2>
+                <p className="text-xs text-stone-500">
+                  {locale === 'en'
+                    ? 'Daily visitors vs orders conversion trend (VN timezone)'
+                    : 'Tương quan giữa số lượt khách truy cập và đơn đặt bánh (múi giờ VN)'}
+                </p>
+              </div>
+              {paymentMethodBreakdown.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {paymentMethodBreakdown.map((pm) => (
+                    <span
+                      key={pm.method}
+                      className="px-2.5 py-1 rounded-full bg-[#F8F7F4] border border-stone-200 text-[11px] font-bold text-[#231812] tabular-nums"
+                    >
+                      {pm.method}: {formatNumber(pm.count)}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="h-72 w-full">
-              {mounted && analytics ? (
+              {!mounted || isLoading ? (
+                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
+              ) : trafficSeriesData.length === 0 ? (
+                <ChartEmptyState
+                  message={
+                    locale === 'en'
+                      ? 'No traffic or order series recorded yet.'
+                      : 'Chưa có dữ liệu lưu lượng truy cập trong kỳ.'
+                  }
+                />
+              ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
                     data={trafficSeriesData}
-                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                    margin={{ top: 10, right: 14, left: 2, bottom: 4 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F0ECE6" />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={DASHBOARD_CHART_COLORS.grid}
+                    />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 11, fill: '#78716C' }}
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
                       tickLine={false}
+                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
+                      minTickGap={20}
                     />
-                    <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#78716C' }} />
+                    <YAxis
+                      yAxisId="left"
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.violet }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={42}
+                      allowDecimals={false}
+                    />
                     <YAxis
                       yAxisId="right"
                       orientation="right"
-                      tick={{ fontSize: 11, fill: '#F37021' }}
+                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.primary }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={38}
+                      allowDecimals={false}
                     />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #E7E5E4',
-                        fontSize: '12px',
-                      }}
+                    <Tooltip content={<DashboardChartTooltip currencyKeys={[]} />} />
+                    <Legend
+                      iconType="circle"
+                      wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
                     />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <Line
                       yAxisId="left"
                       type="monotone"
                       dataKey="visitors"
-                      name={locale === 'en' ? 'Visitors (Traffic)' : 'Lượt truy cập'}
-                      stroke="#231812"
-                      strokeWidth={2.2}
-                      dot={false}
+                      name={locale === 'en' ? 'Visitors' : 'Lượt truy cập'}
+                      stroke={DASHBOARD_CHART_COLORS.violet}
+                      strokeWidth={2.5}
+                      dot={{ r: 2.5 }}
+                      activeDot={{ r: 5 }}
                     />
                     <Line
                       yAxisId="right"
                       type="monotone"
                       dataKey="orders"
                       name={locale === 'en' ? 'Orders' : 'Đơn hàng'}
-                      stroke="#F37021"
+                      stroke={DASHBOARD_CHART_COLORS.primary}
                       strokeWidth={2.5}
-                      dot={false}
+                      dot={{ r: 2.5 }}
+                      activeDot={{ r: 5 }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
-              ) : (
-                <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
               )}
             </div>
+
+            {orderStatusBreakdown.length > 0 && (
+              <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="font-bold text-stone-500 uppercase tracking-wider">
+                  {locale === 'en' ? 'Order Status:' : 'Trạng thái đơn:'}
+                </span>
+                {orderStatusBreakdown.map((st) => (
+                  <span
+                    key={st.status}
+                    className="px-2.5 py-0.5 rounded-full bg-stone-100 text-[#231812] font-bold tabular-nums"
+                  >
+                    {st.status}: {formatNumber(st.count)}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Bottom Section: Top 5 Best-Selling Products Table + Quick Shortcuts */}
+        {/* Bottom Section: Top 5 Best-Selling Products Table (FE-4 synced 1:1 with BE-4) + Quick Shortcuts */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-8 bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
-            <div className="p-5 sm:p-6 border-b border-stone-100 flex items-center justify-between">
+            <div className="p-5 sm:p-6 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[#231812]">
                   {locale === 'en'
@@ -644,93 +780,112 @@ export function AdminDashboardView() {
                 </h2>
                 <p className="text-xs text-stone-500">
                   {locale === 'en'
-                    ? 'Ranked by revenue contribution in the selected period'
-                    : 'Xếp hạng theo doanh thu và sản lượng tiêu thụ trong kỳ'}
+                    ? 'Delivered & Paid orders (excluding cancelled) • Ranked by quantity sold'
+                    : 'Đơn đã giao hoặc đã thanh toán (loại trừ đơn hủy) • Xếp hạng theo số lượng bán'}
                 </p>
               </div>
               <Link
                 href="/admin/products"
-                className="text-xs font-bold text-[#F37021] hover:underline"
+                className="text-xs font-bold text-[#F37021] hover:underline shrink-0"
               >
                 {locale === 'en' ? 'All Products →' : 'Tất cả sản phẩm →'}
               </Link>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
-                  <tr>
-                    <th className="px-5 py-3">#</th>
-                    <th className="px-5 py-3">
-                      {locale === 'en' ? 'Product' : 'Sản Phẩm'}
-                    </th>
-                    <th className="px-5 py-3">
-                      {locale === 'en' ? 'Storage' : 'Bảo Quản'}
-                    </th>
-                    <th className="px-5 py-3 text-right">
-                      {locale === 'en' ? 'Units Sold' : 'Đã Bán'}
-                    </th>
-                    <th className="px-5 py-3 text-right">
-                      {locale === 'en' ? 'Revenue' : 'Doanh Thu'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {topProductsList.map((prod, idx) => {
-                    const badge = getStorageBadge(prod.storageType, locale);
-                    const pct = Math.round((prod.revenue / maxProductRev) * 100);
-                    return (
-                      <tr key={prod.productId} className="hover:bg-stone-50/70">
-                        <td className="px-5 py-3.5 font-mono font-bold text-[#F37021]">
-                          0{idx + 1}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={prod.image || BRAND_ASSETS.heroImage}
-                              alt={prod.name}
-                              className="w-10 h-10 rounded-xl object-cover border border-stone-200 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="font-bold text-[#231812] truncate">
-                                {locale === 'en' && prod.nameEn ? prod.nameEn : prod.name}
-                              </p>
-                              <span className="text-[11px] font-mono text-stone-400">
-                                {prod.sku}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badge.className}`}
-                          >
-                            {badge.icon}
-                            {badge.shortLabel}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right font-bold tabular-nums text-[#231812]">
-                          {formatNumber(prod?.unitsSold)}
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="space-y-1">
-                            <span className="font-black text-[#F37021] tabular-nums block">
-                              {formatCurrencyVND(prod?.revenue)}
+            {topProductsList.length === 0 ? (
+              <div className="p-10 text-center text-xs text-stone-500">
+                {locale === 'en'
+                  ? 'No delivered or paid product sales recorded in this period yet.'
+                  : 'Chưa có sản phẩm bán ra từ đơn đã giao / đã thanh toán trong kỳ này.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
+                    <tr>
+                      <th className="px-5 py-3">#</th>
+                      <th className="px-5 py-3">
+                        {locale === 'en' ? 'Product' : 'Sản Phẩm'}
+                      </th>
+                      <th className="px-5 py-3">
+                        {locale === 'en' ? 'Storage' : 'Bảo Quản'}
+                      </th>
+                      <th className="px-5 py-3 text-right">
+                        {locale === 'en' ? 'Qty Sold' : 'SL Bán'}
+                      </th>
+                      <th className="px-5 py-3 text-right">
+                        {locale === 'en' ? 'Revenue' : 'Doanh Thu'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {topProductsList.map((prod, idx) => {
+                      const badge = getStorageBadge(prod.storageType, locale);
+                      const soldQty = Number(prod.quantitySold ?? prod.unitsSold ?? 0);
+                      const pct = Math.min(100, Math.round((soldQty / maxProductUnits) * 100));
+                      return (
+                        <tr key={prod.productId || idx} className="hover:bg-stone-50/70">
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`inline-flex items-center justify-center w-6 h-6 rounded-lg font-mono text-xs font-black ${
+                                idx === 0
+                                  ? 'bg-[#F37021] text-white'
+                                  : idx === 1
+                                  ? 'bg-[#231812] text-white'
+                                  : 'bg-stone-100 text-stone-600'
+                              }`}
+                            >
+                              {idx + 1}
                             </span>
-                            <div className="w-24 ml-auto h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                              <div
-                                className="h-full bg-[#F37021] rounded-full"
-                                style={{ width: `${pct}%` }}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={prod.image || BRAND_ASSETS.heroImage}
+                                alt={prod.name}
+                                className="w-10 h-10 rounded-xl object-cover border border-stone-200 shrink-0"
                               />
+                              <div className="min-w-0">
+                                <p className="font-bold text-[#231812] truncate">
+                                  {locale === 'en' && prod.nameEn ? prod.nameEn : prod.name}
+                                </p>
+                                <span className="text-[11px] font-mono text-stone-400">
+                                  {prod.sku}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badge.className}`}
+                            >
+                              {badge.icon}
+                              {badge.shortLabel}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="space-y-1">
+                              <span className="font-black tabular-nums text-[#231812] block">
+                                {formatNumber(soldQty)}
+                              </span>
+                              <div className="w-20 ml-auto h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                                <div
+                                  className="h-full bg-[#EA580C] rounded-full"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-black text-[#EA580C] tabular-nums whitespace-nowrap">
+                            {formatCurrencyVND(prod?.revenue)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* Right Quick Action Modules */}

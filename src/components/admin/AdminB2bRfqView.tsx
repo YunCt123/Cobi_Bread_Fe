@@ -655,6 +655,47 @@ export function AdminB2bRfqView() {
                 </div>
               </div>
 
+              {/* Requested Specific Products (items from BE-2) */}
+              {selectedRfq.items && selectedRfq.items.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#4A3B32] flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-[#F37021]" />
+                    <span>
+                      {t.b2bQuote.rfqItemsHeading} ({selectedRfq.items.length})
+                    </span>
+                  </p>
+                  <div className="rounded-2xl border border-[#EFE4D8] bg-[#FDFBF7] divide-y divide-[#EFE4D8] overflow-hidden">
+                    {selectedRfq.items.map((item) => {
+                      const prodName = item.product
+                        ? locale === 'en' && item.product.nameEn
+                          ? item.product.nameEn
+                          : item.product.name
+                        : item.productId;
+                      return (
+                        <div
+                          key={item.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#231812] truncate">{prodName}</p>
+                            {item.product?.sku && (
+                              <span className="font-mono text-[11px] text-stone-500">
+                                SKU: {item.product.sku}
+                              </span>
+                            )}
+                          </div>
+                          {item.quantity ? (
+                            <span className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#B45309] font-extrabold tabular-nums shrink-0">
+                              × {formatNumber(item.quantity)} {t.b2bQuote.qtyUnitShort}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
               {/* Product Interests */}
               <div className="space-y-2">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-[#4A3B32] flex items-center gap-1.5">

@@ -24,10 +24,18 @@ import {
   Send,
   Snowflake,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { b2bRfqApi } from '@/services/b2bRfqService';
 import { categoriesApi } from '@/services/categoryService';
+import {
+  buildRfqItemsPayload,
+  deriveInterestsFromQuoteItems,
+  useB2bQuoteStore,
+} from '@/stores/b2bQuote.store';
+import { useMounted } from '@/hooks/useMounted';
+import { BRAND_ASSETS } from '@/data/cobi-content';
 import { getLocalizedCategoryName, useTranslation } from '@/i18n';
 import { getApiErrorMessage } from '@/utils/error';
 import {
@@ -58,6 +66,17 @@ const BUSINESS_TYPE_ENUM = z.enum([
 function B2bRfqFormInner() {
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
+  const mounted = useMounted();
+  const {
+    items: quoteItems,
+    updateQuantity: updateQuoteItemQty,
+    removeItem: removeQuoteItem,
+    clearItems: clearQuoteItems,
+  } = useB2bQuoteStore();
+  const safeQuoteItems = useMemo(
+    () => (mounted ? quoteItems : []),
+    [mounted, quoteItems]
+  );
   const searchParams = useSearchParams();
   const interestParam = searchParams.get('interest')?.trim() || '';
   const [submittedRfq, setSubmittedRfq] = useState<B2bRfq | null>(null);
@@ -167,6 +186,35 @@ function B2bRfqFormInner() {
     appliedInterestRef.current = `${interestParam}:${locale}`;
   }, [interestParam, sortedCategories, locale, setValue, getValues]);
 
+  // Auto-derive productInterests from selected quote cart items (without erasing manual choices)
+  useEffect(() => {
+    if (safeQuoteItems.length === 0) return;
+    const derived = deriveInterestsFromQuoteItems(safeQuoteItems, locale);
+    if (derived.length === 0) return;
+
+    const current = getValues('productInterests') || [];
+    const merged = [...current];
+    let changed = false;
+
+    for (const label of derived) {
+      const normalized = label.toLowerCase();
+      const matchedCat = sortedCategories.find((cat) =>
+        [cat.name, cat.nameEn || '', cat.slug, getLocalizedCategoryName(cat, locale)].some(
+          (c) => c.trim().toLowerCase() === normalized
+        )
+      );
+      const canonical = matchedCat ? getLocalizedCategoryName(matchedCat, locale).trim() : label;
+      if (canonical && !merged.some((m) => m.toLowerCase() === canonical.toLowerCase())) {
+        merged.push(canonical);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      setValue('productInterests', merged, { shouldValidate: true, shouldDirty: false });
+    }
+  }, [safeQuoteItems, sortedCategories, locale, setValue, getValues]);
+
   const selectableChips = useMemo(() => {
     if (!interestParam) return categoryLabels;
     const existsInCategories = categoryLabels.some(
@@ -195,8 +243,10 @@ function B2bRfqFormInner() {
   );
 
   const mutation = useMutation({
-    mutationFn: (values: FormValues) =>
-      b2bRfqApi.create({
+    mutationFn: (values: FormValues) => {
+      const itemsPayload =
+        safeQuoteItems.length > 0 ? buildRfqItemsPayload(safeQuoteItems) : undefined;
+      return b2bRfqApi.create({
         companyName: values.companyName.trim(),
         contactName: values.contactName.trim(),
         email: values.email.trim(),
@@ -204,11 +254,14 @@ function B2bRfqFormInner() {
         businessType: values.businessType,
         expectedVolume: values.expectedVolume.trim(),
         productInterests: values.productInterests,
+        ...(itemsPayload ? { items: itemsPayload } : {}),
         notes: values.notes?.trim() || undefined,
-      }),
+      });
+    },
     onSuccess: (created) => {
       setSubmittedRfq(created);
       setCopiedCode(false);
+      clearQuoteItems();
       toast.success(t.b2bRfq.submitSuccessToast);
     },
     onError: (err) => {
@@ -658,6 +711,92 @@ function B2bRfqFormInner() {
                         </p>
                       ) : null}
                     </div>
+                  </div>
+
+                  {/* Selected Specific Products from B2B Catalog (items: [{ productId, quantity }]) */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-extrabold uppercase tracking-wider text-[#4A3B32]">
+                        {t.b2bQuote.selectedItemsSectionTitle}
+                        {safeQuoteItems.length > 0 ? ` (${safeQuoteItems.length})` : ''}
+                      </label>
+                      <Link
+                        href="/b2b/catalog"
+                        className="text-xs font-bold text-[#F37021] hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>{t.b2bQuote.browseCatalogLink}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+
+                    {safeQuoteItems.length > 0 ? (
+                      <div className="space-y-2.5 p-3.5 rounded-2xl bg-[#FAF5EE] border border-orange-200/80">
+                        <p className="text-[11px] text-[#7A6356]">
+                          {t.b2bQuote.selectedItemsSectionHint}
+                        </p>
+                        <div className="space-y-2">
+                          {safeQuoteItems.map((item) => {
+                            const displayName =
+                              locale === 'en' && item.nameEn ? item.nameEn : item.name;
+                            return (
+                              <div
+                                key={item.productId}
+                                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-[#EFE4D8]"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <img
+                                    src={item.image || BRAND_ASSETS.heroImage}
+                                    alt={displayName}
+                                    className="w-11 h-11 rounded-lg object-cover border border-stone-200 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-[#231812] truncate">
+                                      {displayName}
+                                    </p>
+                                    <p className="text-[11px] font-mono text-stone-500">
+                                      {item.sku}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-stone-600">
+                                    <span>{t.b2bQuote.expectedQtyLabel}:</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={100000}
+                                      value={item.quantity}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value);
+                                        if (!Number.isNaN(val) && val >= 1) {
+                                          updateQuoteItemQty(item.productId, val);
+                                        }
+                                      }}
+                                      aria-label={`${t.b2bQuote.expectedQtyLabel} ${displayName}`}
+                                      className="w-20 h-9 px-2 rounded-lg border border-[#E5D5C5] bg-[#FDFBF7] text-center font-bold text-xs text-[#231812] focus:outline-none focus:border-[#F37021]"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeQuoteItem(item.productId)}
+                                    title={t.b2bQuote.removeItemBtn}
+                                    aria-label={t.b2bQuote.removeItemBtn}
+                                    className="w-9 h-9 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl bg-[#FDFBF7] border border-dashed border-[#E5D5C5] text-xs text-[#7A6356] flex flex-wrap items-center justify-between gap-2">
+                        <span>{t.b2bQuote.emptySelectedItemsHint}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Dynamic Category Chips synced from GET /categories (productInterests: string[]) */}

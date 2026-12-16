@@ -20,13 +20,15 @@ import {
   Truck,
   PackageCheck,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import {
   PortalPageHeader,
   PortalModal,
+  PortalDataTable,
   BranchSelect,
-  TableSkeleton,
   EmptyState,
+  type DataTableColumn,
 } from '@/components/common';
 import {
   Select,
@@ -37,7 +39,14 @@ import {
 } from '@/components/ui/select';
 import { branchesApi, inventoryApi, productsApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
-import { BatchStatus, Branch, CreateInventoryBatchInput, InventoryBatch, Product } from '@/types';
+import {
+  BatchStatus,
+  Branch,
+  CreateInventoryBatchInput,
+  InventoryAlertsResponse,
+  InventoryBatch,
+  Product,
+} from '@/types';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
 import {
   useTranslation,
@@ -54,7 +63,14 @@ interface InventoryFefoBoardProps {
 }
 
 type RiskLevel = 'URGENT' | 'WARNING' | 'HEALTHY';
-type QuickTab = 'ALL' | 'IN_TRANSIT' | 'NEAR_EXPIRY' | 'LOW_STOCK' | 'HEALTHY';
+type QuickTab =
+  | 'ALL'
+  | 'IN_TRANSIT'
+  | 'AVAILABLE'
+  | 'EXPIRED'
+  | 'DISPOSED'
+  | 'NEAR_EXPIRY'
+  | 'LOW_STOCK';
 
 function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
   level: RiskLevel;
@@ -141,6 +157,8 @@ export default function InventoryFefoBoard({
   const pageSize = 10;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [receivingBatchId, setReceivingBatchId] = useState<string | null>(null);
+  const [disposingBatch, setDisposingBatch] = useState<InventoryBatch | null>(null);
+  const [disposeReason, setDisposeReason] = useState('');
 
   const [formState, setFormState] = useState({
     branchId: managerBranchId,
@@ -184,7 +202,7 @@ export default function InventoryFefoBoard({
     ? managerBranchId || undefined
     : selectedBranchId || undefined;
 
-  // Fetch FEFO batches
+  // Fetch FEFO batches (includeExpired=true so EXPIRED & DISPOSED batches appear for staff review)
   const {
     data: batches = [],
     isLoading,
@@ -196,7 +214,15 @@ export default function InventoryFefoBoard({
     queryFn: () =>
       inventoryApi.getBatches({
         branchId: effectiveQueryBranchId,
+        includeExpired: true,
       }),
+  });
+
+  // Fetch Inventory Alerts (expiringBatches, expiredBatches awaiting disposal, lowStockProducts)
+  const { data: alertsData } = useQuery<InventoryAlertsResponse>({
+    queryKey: ['inventory-alerts', effectiveQueryBranchId || 'ALL'],
+    queryFn: () => inventoryApi.getAlerts(effectiveQueryBranchId),
+    enabled: Boolean(user),
   });
 
   useRealtimeEvent(
@@ -207,62 +233,85 @@ export default function InventoryFefoBoard({
     ],
     () => {
       queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory-alerts'] });
       queryClient.invalidateQueries({ queryKey: ['portal-products-select'] });
       queryClient.invalidateQueries({ queryKey: ['branches'] });
     },
     { enabled: Boolean(user) }
   );
 
-  // Sort FEFO: IN_TRANSIT first for quick receipt visibility, then soonest expiresAt first
+  // Sort FEFO: EXPIRED (needs disposal) -> IN_TRANSIT -> AVAILABLE (soonest expiry) -> DISPOSED
   const sortedBatches = useMemo(() => {
+    const priority = (st?: BatchStatus) => {
+      if (st === 'EXPIRED') return 0;
+      if (st === 'IN_TRANSIT') return 1;
+      if (st === 'AVAILABLE' || !st) return 2;
+      return 3; // DISPOSED
+    };
     return [...batches].sort((a, b) => {
-      const aInTransit = a.status === 'IN_TRANSIT' ? 0 : 1;
-      const bInTransit = b.status === 'IN_TRANSIT' ? 0 : 1;
-      if (aInTransit !== bInTransit) return aInTransit - bInTransit;
+      const pDiff = priority(a.status) - priority(b.status);
+      if (pDiff !== 0) return pDiff;
       return new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime();
     });
   }, [batches]);
 
   const summaryCounts = useMemo(() => {
     let inTransit = 0;
+    let available = 0;
+    let expired = 0;
+    let disposed = 0;
     let nearExpiry = 0;
     let urgent = 0;
     let lowStock = 0;
-    let healthy = 0;
     sortedBatches.forEach((b) => {
-      if (b.status === 'IN_TRANSIT') {
+      const st: BatchStatus = b.status ?? 'AVAILABLE';
+      if (st === 'IN_TRANSIT') {
         inTransit += 1;
         return;
       }
+      if (st === 'EXPIRED') {
+        expired += 1;
+        return;
+      }
+      if (st === 'DISPOSED') {
+        disposed += 1;
+        return;
+      }
+      available += 1;
       const r = getBatchFefoRisk(b.expiresAt, locale);
       if (r.level === 'URGENT') urgent += 1;
       if (r.level === 'URGENT' || r.level === 'WARNING') nearExpiry += 1;
-      if (r.level === 'HEALTHY') healthy += 1;
       if (b.quantity <= 15) lowStock += 1;
     });
     return {
       total: sortedBatches.length,
       inTransit,
+      available,
+      expired,
+      disposed,
       nearExpiry,
       urgent,
       lowStock,
-      healthy,
     };
   }, [sortedBatches, locale]);
+
+  const expiredAlertCount = alertsData?.expiredBatches?.length ?? summaryCounts.expired;
 
   const filteredBatches = useMemo(() => {
     return sortedBatches.filter((b) => {
       const status: BatchStatus = b.status ?? 'AVAILABLE';
       const r = getBatchFefoRisk(b.expiresAt, locale);
       if (quickTab === 'IN_TRANSIT' && status !== 'IN_TRANSIT') return false;
-      if (quickTab === 'NEAR_EXPIRY' && (status === 'IN_TRANSIT' || r.level === 'HEALTHY')) return false;
-      if (quickTab === 'LOW_STOCK' && (status === 'IN_TRANSIT' || b.quantity > 15)) return false;
-      if (quickTab === 'HEALTHY' && (status === 'IN_TRANSIT' || r.level !== 'HEALTHY')) return false;
+      if (quickTab === 'AVAILABLE' && status !== 'AVAILABLE') return false;
+      if (quickTab === 'EXPIRED' && status !== 'EXPIRED') return false;
+      if (quickTab === 'DISPOSED' && status !== 'DISPOSED') return false;
+      if (quickTab === 'NEAR_EXPIRY' && (status !== 'AVAILABLE' || r.level === 'HEALTHY')) return false;
+      if (quickTab === 'LOW_STOCK' && (status !== 'AVAILABLE' || b.quantity > 15)) return false;
 
       if (!debouncedSearch) return true;
       const target = `${b.batchCode} ${b.product?.name || ''} ${b.product?.nameEn || ''} ${
         b.product?.sku || ''
-      }`.toLowerCase();
+      } ${b.disposalReason || ''}`.toLowerCase();
       return target.includes(debouncedSearch);
     });
   }, [sortedBatches, quickTab, debouncedSearch, locale]);
@@ -293,6 +342,39 @@ export default function InventoryFefoBoard({
       setReceivingBatchId(null);
     },
   });
+
+  const disposeBatchMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      inventoryApi.disposeBatch(id, reason),
+    onSuccess: (updated) => {
+      setDisposingBatch(null);
+      setDisposeReason('');
+      queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory-alerts'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-batches'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-overview-analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['branch-overview-analytics'] });
+      toast.success(
+        `${t.portalFlow.disposeSuccessToastPrefix} ${updated.batchCode} ${t.portalFlow.disposeSuccessToastSuffix}`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, t.portalFlow.disposeErrorToast));
+    },
+  });
+
+  const handleDisposeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disposingBatch) return;
+    if (!disposeReason.trim()) {
+      toast.error(t.portalFlow.disposeReasonRequired);
+      return;
+    }
+    disposeBatchMutation.mutate({
+      id: disposingBatch.id,
+      reason: disposeReason.trim(),
+    });
+  };
 
   const createBatchMutation = useMutation({
     mutationFn: (payload: CreateInventoryBatchInput) => inventoryApi.createBatch(payload),
@@ -451,6 +533,35 @@ export default function InventoryFefoBoard({
         }
       />
 
+      {/* Prominent EXPIRED Batches Awaiting Disposal Alert Banner (from GET /inventory/alerts) */}
+      {expiredAlertCount > 0 && (
+        <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div className="text-xs space-y-0.5">
+              <p className="font-extrabold text-red-950 text-sm">
+                {t.portalFlow.expiredAlertBannerTitlePrefix} {expiredAlertCount}{' '}
+                {t.portalFlow.expiredAlertBannerTitleSuffix}
+              </p>
+              <p className="text-red-800">{t.portalFlow.expiredAlertBannerDesc}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickTab('EXPIRED');
+              setPage(1);
+            }}
+            className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 self-start sm:self-center cursor-pointer transition-colors"
+          >
+            {t.portalFlow.expiredAlertFilterBtn} ({expiredAlertCount})
+          </button>
+        </div>
+      )}
+
       {/* Prominent FEFO Warning Banner */}
       {summaryCounts.nearExpiry > 0 && (
         <div className="bg-gradient-to-r from-red-50 via-amber-50 to-orange-50 border border-red-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -515,7 +626,7 @@ export default function InventoryFefoBoard({
         </div>
       )}
 
-      {/* Quick Filter Bar (`Tất cả`, `Đang vận chuyển`, `Cận date <= 48h`, `Sắp hết hàng`, `Còn hạn`) + Search */}
+      {/* Quick Filter Bar (4 Batch Statuses + FEFO Risk Filters) + Search */}
       <div className="bg-white rounded-2xl p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
           {[
@@ -524,30 +635,49 @@ export default function InventoryFefoBoard({
               label: locale === 'en' ? 'All Batches' : 'Tất cả lô',
               count: summaryCounts.total,
               icon: <Boxes className="w-3.5 h-3.5" />,
+              alertBadge: false,
+            },
+            {
+              id: 'EXPIRED' as const,
+              label: t.portalFlow.filterExpired,
+              count: summaryCounts.expired,
+              icon: <AlertCircle className="w-3.5 h-3.5" />,
+              alertBadge: summaryCounts.expired > 0,
             },
             {
               id: 'IN_TRANSIT' as const,
               label: t.portalFlow.filterInTransit,
               count: summaryCounts.inTransit,
               icon: <Truck className="w-3.5 h-3.5" />,
+              alertBadge: false,
+            },
+            {
+              id: 'AVAILABLE' as const,
+              label: t.portalFlow.filterAvailable,
+              count: summaryCounts.available,
+              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+              alertBadge: false,
+            },
+            {
+              id: 'DISPOSED' as const,
+              label: t.portalFlow.filterDisposed,
+              count: summaryCounts.disposed,
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              alertBadge: false,
             },
             {
               id: 'NEAR_EXPIRY' as const,
               label: locale === 'en' ? 'Near Expiry ≤ 48h' : 'Cận date ≤ 48h',
               count: summaryCounts.nearExpiry,
               icon: <AlertTriangle className="w-3.5 h-3.5" />,
+              alertBadge: false,
             },
             {
               id: 'LOW_STOCK' as const,
-              label: locale === 'en' ? 'Low Stock (≤ 15)' : 'Sắp hết hàng (≤ 15)',
+              label: locale === 'en' ? 'Low Stock (≤ 15)' : 'Sắp hết (≤ 15)',
               count: summaryCounts.lowStock,
               icon: <PackageMinus className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'HEALTHY' as const,
-              label: locale === 'en' ? 'Healthy (> 48h)' : 'Còn hạn tốt',
-              count: summaryCounts.healthy,
-              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+              alertBadge: false,
             },
           ].map((tab) => (
             <button
@@ -560,6 +690,8 @@ export default function InventoryFefoBoard({
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                 quickTab === tab.id
                   ? 'bg-[#231812] text-white'
+                  : tab.alertBadge
+                  ? 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
                   : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
               }`}
             >
@@ -569,6 +701,8 @@ export default function InventoryFefoBoard({
                 className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
                   quickTab === tab.id
                     ? 'bg-[#F37021] text-white'
+                    : tab.alertBadge
+                    ? 'bg-red-600 text-white'
                     : 'bg-stone-200/80 text-stone-700'
                 }`}
               >
@@ -594,234 +728,304 @@ export default function InventoryFefoBoard({
         </div>
       </div>
 
-      {/* Batches Table */}
-      <div className="bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <TableSkeleton rows={5} />
-        ) : isError ? (
-          <div className="p-10 text-center text-xs text-red-600">
-            {locale === 'en'
-              ? 'Failed to fetch batches from /inventory/batches.'
-              : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
-          </div>
-        ) : paginatedBatches.length === 0 ? (
-          <EmptyState
-            icon={<Boxes className="w-6 h-6" />}
-            title={
-              locale === 'en'
-                ? 'No FEFO batches match this filter'
-                : 'Không có lô hàng nào khớp bộ lọc'
+      {/* Batches PortalDataTable */}
+      {isError ? (
+        <div className="bg-white rounded-2xl border border-red-200 p-10 text-center text-xs text-red-600">
+          {locale === 'en'
+            ? 'Failed to fetch batches from /inventory/batches.'
+            : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
+        </div>
+      ) : (
+        <PortalDataTable<InventoryBatch>
+          data={paginatedBatches}
+          isLoading={isLoading}
+          loadingRows={5}
+          keyExtractor={(batch) => batch.id}
+          rowClassName={(batch) => {
+            const st: BatchStatus = batch.status ?? 'AVAILABLE';
+            if (st === 'EXPIRED') {
+              return 'bg-red-50/80 hover:bg-red-50 border-l-4 border-l-red-600 transition-colors';
             }
-            description={
-              locale === 'en'
-                ? 'Try changing the quick filter or importing a new batch.'
-                : 'Hãy thử đổi bộ lọc hoặc bấm Nhập lô hàng mới.'
+            if (st === 'DISPOSED') {
+              return 'bg-stone-50/80 hover:bg-stone-100/70 border-l-4 border-l-stone-400 text-stone-500 transition-colors';
             }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm text-stone-700">
-              <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
-                <tr>
-                  <th className="px-4 py-3.5">{locale === 'en' ? 'Batch Code' : 'Mã Lô'}</th>
-                  <th className="px-4 py-3.5">{locale === 'en' ? 'Product' : 'Sản Phẩm'}</th>
-                  {!isManagerRole && (
-                    <th className="px-4 py-3.5">{locale === 'en' ? 'Branch' : 'Chi Nhánh'}</th>
-                  )}
-                  <th className="px-4 py-3.5 text-center">
-                    {locale === 'en' ? 'Remaining Qty' : 'Tồn Kho'}
-                  </th>
-                  <th className="px-4 py-3.5">{t.portalFlow.batchStatusCol}</th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Manufactured' : 'Ngày SX'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {locale === 'en' ? 'Expires At' : 'Hạn Sử Dụng'}
-                  </th>
-                  <th className="px-4 py-3.5 text-right">
-                    {locale === 'en' ? 'FEFO / Receipt Action' : 'Cảnh Báo FEFO / Nhận Hàng'}
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-stone-100">
-                {paginatedBatches.map((batch) => {
-                  const batchStatus: BatchStatus = batch.status ?? 'AVAILABLE';
-                  const isInTransit = batchStatus === 'IN_TRANSIT';
-                  const isReceiving = receivingBatchId === batch.id;
-                  const risk = getBatchFefoRisk(batch.expiresAt, locale);
-                  const storageBadge = batch.product?.storageType
-                    ? getStorageBadge(batch.product.storageType, locale)
-                    : null;
-
-                  const rowClass = isInTransit
-                    ? 'bg-sky-50/50 hover:bg-sky-50 border-l-4 border-l-sky-500'
-                    : risk.rowClass;
-
-                  return (
-                    <tr key={batch.id} className={`transition-colors ${rowClass}`}>
-                      <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#231812] whitespace-nowrap">
-                        {batch.batchCode}
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <div className="space-y-1">
-                          <span className="font-bold text-[#231812] block">
-                            {batch.product
-                              ? getLocalizedProductName(batch.product, locale)
-                              : batch.productId}
-                          </span>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {batch.product?.sku && (
-                              <span className="font-mono text-[10px] text-stone-500">
-                                {batch.product.sku}
-                              </span>
-                            )}
-                            {storageBadge && (
-                              <span
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${storageBadge.className}`}
-                              >
-                                {storageBadge.icon}
-                                {storageBadge.shortLabel}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {!isManagerRole && (
-                        <td className="px-4 py-3.5 text-xs whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
-                            <Store className="w-3.5 h-3.5 text-[#F37021]" />
-                            {batch.branch
-                              ? getLocalizedBranchName(batch.branch, locale)
-                              : batch.branchId}
-                          </span>
-                        </td>
-                      )}
-
-                      <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                        <span
-                          className={`font-black text-sm tabular-nums px-2.5 py-1 rounded-lg ${
-                            batch.quantity <= 15
-                              ? 'bg-amber-100 text-amber-900'
-                              : 'text-[#231812]'
-                          }`}
-                        >
-                          {batch.quantity}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        {batchStatus === 'IN_TRANSIT' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-sky-100 text-sky-800 border-sky-300 text-[11px] font-bold">
-                            <Truck className="w-3.5 h-3.5" />
-                            <span>{t.portalFlow.statusInTransit}</span>
-                          </span>
-                        ) : batchStatus === 'AVAILABLE' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px] font-bold">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>{t.portalFlow.statusAvailable}</span>
-                          </span>
-                        ) : batchStatus === 'DEPLETED' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-stone-100 text-stone-600 border-stone-200 text-[11px] font-bold">
-                            <span>{t.portalFlow.statusDepleted}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-red-100 text-red-700 border-red-200 text-[11px] font-bold">
-                            <span>{t.portalFlow.statusExpired}</span>
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3.5 text-xs text-stone-600 whitespace-nowrap">
-                        {formatDateTime(batch.manufacturedAt, locale)}
-                      </td>
-
-                      <td className="px-4 py-3.5 text-xs font-semibold text-[#231812] whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-stone-400" />
-                          <span>
-                            {formatDateTime(batch.expiresAt, locale)}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-medium text-stone-500 flex items-center gap-1 mt-0.5">
-                          <Clock className="w-3 h-3" />
-                          {risk.countdown}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        {isInTransit ? (
-                          <button
-                            type="button"
-                            disabled={isReceiving}
-                            onClick={() => receiveBatchMutation.mutate(batch.id)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
-                          >
-                            {isReceiving ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <PackageCheck className="w-3.5 h-3.5" />
-                            )}
-                            <span>
-                              {isReceiving
-                                ? t.portalFlow.receivingBtn
-                                : t.portalFlow.confirmReceiveBtn}
-                            </span>
-                          </button>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${risk.badgeClass}`}
-                          >
-                            {risk.level === 'URGENT' ? (
-                              <AlertCircle className="w-3.5 h-3.5" />
-                            ) : risk.level === 'WARNING' ? (
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                            ) : (
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            )}
-                            <span>{risk.label}</span>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination Footer */}
-        {totalPages > 1 && (
-          <div className="px-5 py-3.5 border-t border-stone-100 bg-[#F8F7F4] flex items-center justify-between text-xs">
-            <span className="text-stone-500">
-              {locale === 'en'
-                ? `Page ${page} of ${totalPages} (${filteredBatches.length} batches)`
-                : `Trang ${page} / ${totalPages} (${filteredBatches.length} lô hàng)`}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-              >
-                {locale === 'en' ? 'Prev' : 'Trước'}
-              </button>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
-              >
-                {locale === 'en' ? 'Next' : 'Sau'}
-              </button>
+            if (st === 'IN_TRANSIT') {
+              return 'bg-sky-50/50 hover:bg-sky-50 border-l-4 border-l-sky-500 transition-colors';
+            }
+            return `transition-colors ${getBatchFefoRisk(batch.expiresAt, locale).rowClass}`;
+          }}
+          emptyState={
+            <div className="bg-white rounded-2xl border border-black/5 shadow-2xs p-8">
+              <EmptyState
+                icon={<Boxes className="w-6 h-6" />}
+                title={
+                  locale === 'en'
+                    ? 'No FEFO batches match this filter'
+                    : 'Không có lô hàng nào khớp bộ lọc'
+                }
+                description={
+                  locale === 'en'
+                    ? 'Try changing the status filter or importing a new batch.'
+                    : 'Hãy thử đổi bộ lọc trạng thái hoặc bấm Nhập lô hàng mới.'
+                }
+              />
             </div>
-          </div>
-        )}
-      </div>
+          }
+          columns={[
+            {
+              key: 'batchCode',
+              header: locale === 'en' ? 'Batch Code' : 'Mã Lô',
+              className: 'font-mono text-xs font-bold text-[#231812] whitespace-nowrap',
+              render: (batch) => batch.batchCode,
+            },
+            {
+              key: 'product',
+              header: locale === 'en' ? 'Product' : 'Sản Phẩm',
+              render: (batch) => {
+                const storageBadge = batch.product?.storageType
+                  ? getStorageBadge(batch.product.storageType, locale)
+                  : null;
+                return (
+                  <div className="space-y-1">
+                    <span className="font-bold text-[#231812] block">
+                      {batch.product
+                        ? getLocalizedProductName(batch.product, locale)
+                        : batch.productId}
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {batch.product?.sku && (
+                        <span className="font-mono text-[10px] text-stone-500">
+                          {batch.product.sku}
+                        </span>
+                      )}
+                      {storageBadge && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${storageBadge.className}`}
+                        >
+                          {storageBadge.icon}
+                          {storageBadge.shortLabel}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              },
+            },
+            ...(!isManagerRole
+              ? [
+                  {
+                    key: 'branch',
+                    header: locale === 'en' ? 'Branch' : 'Chi Nhánh',
+                    className: 'text-xs whitespace-nowrap',
+                    render: (batch: InventoryBatch) => (
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
+                        <Store className="w-3.5 h-3.5 text-[#F37021]" />
+                        {batch.branch
+                          ? getLocalizedBranchName(batch.branch, locale)
+                          : batch.branchId}
+                      </span>
+                    ),
+                  } satisfies DataTableColumn<InventoryBatch>,
+                ]
+              : []),
+            {
+              key: 'quantity',
+              header: locale === 'en' ? 'Remaining Qty' : 'Tồn Kho',
+              headerClassName: 'text-center',
+              className: 'text-center whitespace-nowrap',
+              render: (batch) => (
+                <span
+                  className={`font-black text-sm tabular-nums px-2.5 py-1 rounded-lg ${
+                    batch.status === 'DISPOSED'
+                      ? 'bg-stone-200/70 text-stone-500 line-through'
+                      : batch.status === 'EXPIRED'
+                      ? 'bg-red-100 text-red-800'
+                      : batch.quantity <= 15
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'text-[#231812]'
+                  }`}
+                >
+                  {batch.quantity}
+                </span>
+              ),
+            },
+            {
+              key: 'status',
+              header: t.portalFlow.batchStatusCol,
+              className: 'whitespace-nowrap',
+              render: (batch) => {
+                const st: BatchStatus = batch.status ?? 'AVAILABLE';
+                if (st === 'IN_TRANSIT') {
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-sky-100 text-sky-800 border-sky-300 text-[11px] font-bold">
+                      <Truck className="w-3.5 h-3.5" />
+                      <span>{t.portalFlow.statusInTransit}</span>
+                    </span>
+                  );
+                }
+                if (st === 'AVAILABLE') {
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px] font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{t.portalFlow.statusAvailable}</span>
+                    </span>
+                  );
+                }
+                if (st === 'DISPOSED') {
+                  return (
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-stone-200/80 text-stone-700 border-stone-300 text-[11px] font-bold">
+                        <Trash2 className="w-3.5 h-3.5 text-stone-500" />
+                        <span>{t.portalFlow.statusDisposed}</span>
+                      </span>
+                      {batch.disposalReason && (
+                        <p className="text-[11px] text-stone-500 max-w-[200px] whitespace-normal leading-snug">
+                          {t.portalFlow.disposedReasonPrefix} {batch.disposalReason}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border bg-red-100 text-red-800 border-red-300 text-[11px] font-bold">
+                    <AlertCircle className="w-3.5 h-3.5 text-red-600" />
+                    <span>{t.portalFlow.statusExpired}</span>
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'manufacturedAt',
+              header: locale === 'en' ? 'Manufactured' : 'Ngày SX',
+              className: 'text-xs text-stone-600 whitespace-nowrap',
+              render: (batch) => formatDateTime(batch.manufacturedAt, locale),
+            },
+            {
+              key: 'expiresAt',
+              header: locale === 'en' ? 'Expires At' : 'Hạn Sử Dụng',
+              className: 'text-xs font-semibold text-[#231812] whitespace-nowrap',
+              render: (batch) => {
+                const risk = getBatchFefoRisk(batch.expiresAt, locale);
+                return (
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-stone-400" />
+                      <span>{formatDateTime(batch.expiresAt, locale)}</span>
+                    </div>
+                    <span className="text-[11px] font-medium text-stone-500 flex items-center gap-1 mt-0.5">
+                      <Clock className="w-3 h-3" />
+                      {batch.status === 'DISPOSED' && batch.disposedAt
+                        ? `${t.portalFlow.disposedAtPrefix} ${formatDateTime(batch.disposedAt, locale)}`
+                        : risk.countdown}
+                    </span>
+                  </div>
+                );
+              },
+            },
+            {
+              key: 'action',
+              header:
+                locale === 'en'
+                  ? 'FEFO / Action'
+                  : 'Cảnh Báo FEFO / Thao Tác',
+              headerClassName: 'text-right',
+              className: 'text-right whitespace-nowrap',
+              render: (batch) => {
+                const st: BatchStatus = batch.status ?? 'AVAILABLE';
+                const isReceiving = receivingBatchId === batch.id;
+                if (st === 'IN_TRANSIT') {
+                  return (
+                    <button
+                      type="button"
+                      disabled={isReceiving}
+                      onClick={() => receiveBatchMutation.mutate(batch.id)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    >
+                      {isReceiving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <PackageCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isReceiving
+                          ? t.portalFlow.receivingBtn
+                          : t.portalFlow.confirmReceiveBtn}
+                      </span>
+                    </button>
+                  );
+                }
+                if (st === 'EXPIRED') {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDisposingBatch(batch);
+                        setDisposeReason('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t.portalFlow.disposeActionBtn}</span>
+                    </button>
+                  );
+                }
+                if (st === 'DISPOSED') {
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border bg-stone-100 text-stone-600 border-stone-200 text-xs font-semibold">
+                      <Trash2 className="w-3.5 h-3.5 text-stone-400" />
+                      <span>{t.portalFlow.statusDisposed}</span>
+                    </span>
+                  );
+                }
+                const risk = getBatchFefoRisk(batch.expiresAt, locale);
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${risk.badgeClass}`}
+                  >
+                    {risk.level === 'URGENT' ? (
+                      <AlertCircle className="w-3.5 h-3.5" />
+                    ) : risk.level === 'WARNING' ? (
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{risk.label}</span>
+                  </span>
+                );
+              },
+            },
+          ]}
+          footer={
+            totalPages > 1 ? (
+              <div className="px-5 py-3.5 border-t border-stone-100 bg-[#F8F7F4] flex items-center justify-between text-xs">
+                <span className="text-stone-500">
+                  {locale === 'en'
+                    ? `Page ${page} of ${totalPages} (${filteredBatches.length} batches)`
+                    : `Trang ${page} / ${totalPages} (${filteredBatches.length} lô hàng)`}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    {locale === 'en' ? 'Prev' : 'Trước'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    {locale === 'en' ? 'Next' : 'Sau'}
+                  </button>
+                </div>
+              </div>
+            ) : undefined
+          }
+        />
+      )}
 
       {/* Import New Batch Modal */}
       <PortalModal
@@ -936,6 +1140,66 @@ export default function InventoryFefoBoard({
             </div>
           </div>
         </form>
+      </PortalModal>
+
+      {/* Dispose Expired Batch Modal (EXPIRED -> DISPOSED) */}
+      <PortalModal
+        open={Boolean(disposingBatch)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDisposingBatch(null);
+            setDisposeReason('');
+          }
+        }}
+        title={t.portalFlow.disposeModalTitle}
+        description={t.portalFlow.disposeModalDesc}
+        icon={<Trash2 className="w-4 h-4 text-red-600" />}
+        maxWidth="md"
+        formId="dispose-batch-form"
+        isPending={disposeBatchMutation.isPending}
+        submitLabel={t.portalFlow.disposeConfirmBtn}
+      >
+        {disposingBatch && (
+          <form id="dispose-batch-form" onSubmit={handleDisposeSubmit} className="space-y-4 text-xs sm:text-sm">
+            <div className="rounded-2xl bg-red-50/80 border border-red-200 p-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-extrabold text-red-900">
+                  {disposingBatch.batchCode}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-300 text-[11px] font-bold tabular-nums">
+                  {disposingBatch.quantity} {t.stockControl.availableSuffix}
+                </span>
+              </div>
+              <p className="font-bold text-[#231812]">
+                {disposingBatch.product
+                  ? getLocalizedProductName(disposingBatch.product, locale)
+                  : disposingBatch.productId}
+              </p>
+              <p className="text-[11px] text-red-800">
+                {locale === 'en' ? 'Expired at:' : 'Hết hạn lúc:'}{' '}
+                <strong>{formatDateTime(disposingBatch.expiresAt, locale)}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dispose-reason-input"
+                className="block text-xs font-bold uppercase tracking-wider text-stone-700"
+              >
+                {t.portalFlow.disposeReasonLabel}
+              </label>
+              <textarea
+                id="dispose-reason-input"
+                required
+                rows={3}
+                value={disposeReason}
+                onChange={(e) => setDisposeReason(e.target.value)}
+                placeholder={t.portalFlow.disposeReasonPlaceholder}
+                className="w-full p-3 rounded-xl border border-stone-300 bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:border-red-500 focus:bg-white transition-colors"
+              />
+            </div>
+          </form>
+        )}
       </PortalModal>
     </div>
   );

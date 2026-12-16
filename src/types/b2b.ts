@@ -1,3 +1,5 @@
+import type { StorageType } from './product';
+
 export type BusinessType = 'CAFE' | 'HOTEL' | 'RESTAURANT' | 'DISTRIBUTOR' | 'OTHER';
 
 export type B2bBusinessType = BusinessType;
@@ -10,6 +12,28 @@ export type B2bRfqStatus =
   | 'LOST'
   | 'CANCELLED';
 
+export interface B2bRfqItemInput {
+  productId: string;
+  quantity?: number | null;
+}
+
+export interface B2bRfqItem {
+  id: string;
+  rfqId: string;
+  productId: string;
+  quantity?: number | null;
+  createdAt?: string;
+  product?: {
+    id: string;
+    name: string;
+    nameEn?: string | null;
+    sku: string;
+    price: number;
+    storageType?: StorageType;
+    images?: string[] | string;
+  };
+}
+
 export interface B2bRfq {
   id: string;
   rfqCode?: string | null;
@@ -20,6 +44,7 @@ export interface B2bRfq {
   businessType: BusinessType | string;
   expectedVolume?: string | null;
   productInterests: string[];
+  items?: B2bRfqItem[];
   notes?: string | null;
   adminNote?: string | null;
   status: B2bRfqStatus;
@@ -35,6 +60,7 @@ export interface CreateB2bRfqInput {
   businessType: BusinessType;
   expectedVolume?: string;
   productInterests: string[];
+  items?: B2bRfqItemInput[];
   notes?: string;
 }
 

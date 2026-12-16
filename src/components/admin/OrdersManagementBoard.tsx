@@ -31,7 +31,8 @@ import {
 } from 'lucide-react';
 import { branchesApi, inventoryApi, ordersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
-import { Branch, Order, OrderStatus } from '@/types';
+import { Branch, Order, OrderPackingSlip, OrderStatus } from '@/types';
+import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
 import { sanitizeAvailableQty } from '@/utils/stock';
 import { formatVND } from '@/components/storefront/ProductCard';
 import {
@@ -369,10 +370,23 @@ export default function OrdersManagementBoard({
     }
   };
 
+  const { data: packingSlip, isFetching: isLoadingPackingSlip } = useQuery<OrderPackingSlip>({
+    queryKey: ['order-packing-slip', selectedOrder?.id, locale],
+    queryFn: () => ordersApi.getPackingSlip(selectedOrder!.id, locale),
+    enabled: Boolean(selectedOrder?.id),
+    staleTime: 15 * 1000,
+  });
+
   const handlePrintSlip = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    document.body.classList.add('cobi-printing-slip');
+    const cleanup = () => {
+      document.body.classList.remove('cobi-printing-slip');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
   };
 
   const handleRefresh = async () => {
@@ -847,11 +861,22 @@ export default function OrdersManagementBoard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isLoadingPackingSlip}
                   onClick={handlePrintSlip}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#231812] hover:bg-[#F37021] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{locale === 'en' ? 'Print Slip' : 'In phiếu soạn bánh'}</span>
+                  {isLoadingPackingSlip ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Printer className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isLoadingPackingSlip
+                      ? t.packingSlip.loadingSlip
+                      : locale === 'en'
+                      ? 'Print Slip'
+                      : 'In phiếu soạn bánh'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1125,6 +1150,11 @@ export default function OrdersManagementBoard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Isolated Printable Bakery Packing Slip (@media print only) */}
+      {selectedOrder && (
+        <PackingSlipPrintSheet order={selectedOrder} slip={packingSlip} />
       )}
     </div>
   );
