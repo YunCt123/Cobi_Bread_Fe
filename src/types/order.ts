@@ -69,6 +69,7 @@ export interface Order {
   subtotal?: number;
   totalItems?: number;
   totalAmount: number;
+  discountAmount?: number;
   shippingAddress: ShippingAddress;
   note?: string | null;
   createdAt: string;
