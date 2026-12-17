@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote,
   BarChart3,
@@ -11,21 +11,27 @@ import {
   Package,
   Receipt,
   RefreshCw,
+  User as UserIcon,
+  XCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { staffApi } from '@/services';
 import { useAuthStore } from '@/stores';
 import { getLocalizedBranchName, useTranslation } from '@/i18n';
 import {
+  ConfirmDialog,
   EmptyState,
   PortalDataTable,
   PortalPageHeader,
   RoleBadge,
   type DataTableColumn,
 } from '@/components/common';
-import { formatCurrencyVND, formatNumber } from '@/utils/format';
+import { formatCurrencyVND, formatDateTime, formatNumber } from '@/utils/format';
+import { getApiErrorMessage } from '@/utils/error';
+import { canUserModifyOrder, resolveOrderStaffName } from '@/utils/posPermissions';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
-import type { StaffSalesReportProduct } from '@/types';
+import type { StaffSalesReportOrder, StaffSalesReportProduct } from '@/types';
 
 function formatDateYmdVn(date: Date): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -58,6 +64,7 @@ export function StaffSalesReportView() {
   const [singleDate, setSingleDate] = useState(todayYmd);
   const [fromDate, setFromDate] = useState(getDaysAgoYmd(6));
   const [toDate, setToDate] = useState(todayYmd);
+  const [cancellingOrder, setCancellingOrder] = useState<StaffSalesReportOrder | null>(null);
 
   const queryParams = useMemo(() => {
     if (mode === 'SINGLE') {
@@ -83,7 +90,27 @@ export function StaffSalesReportView() {
   );
 
   const productsSold = report?.productsSold ?? [];
+  const posOrders = report?.orders ?? [];
   const summary = report?.summary;
+
+  const cancelPosMutation = useMutation({
+    mutationFn: (orderId: string) => staffApi.cancelPosOrder(orderId),
+    onSuccess: () => {
+      toast.success(t.staffPortal.cancelPosSuccessToast);
+      setCancellingOrder(null);
+      queryClient.invalidateQueries({ queryKey: ['staff-sales-report'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-pos-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Failed to cancel POS order' : 'Không thể hủy đơn POS'
+        )
+      );
+    },
+  });
   const cashBreakdown = summary?.paymentMethodBreakdown?.CASH ?? { orders: 0, revenue: 0 };
   const bankBreakdown = summary?.paymentMethodBreakdown?.BANK_TRANSFER ?? {
     orders: 0,
@@ -137,6 +164,96 @@ export function StaffSalesReportView() {
       },
     ],
     [locale]
+  );
+
+  const orderColumns: DataTableColumn<StaffSalesReportOrder>[] = useMemo(
+    () => [
+      {
+        key: 'orderCode',
+        header: locale === 'en' ? 'Order Code' : 'Mã Đơn',
+        className: 'whitespace-nowrap font-mono text-xs font-bold text-[#F37021]',
+        render: (row) => row.orderCode,
+      },
+      {
+        key: 'createdAt',
+        header: locale === 'en' ? 'Time' : 'Thời Gian',
+        className: 'whitespace-nowrap text-xs font-mono text-stone-500',
+        render: (row) => formatDateTime(row.createdAt, locale),
+      },
+      {
+        key: 'staff',
+        header: t.staffPortal.staffColLabel,
+        className: 'whitespace-nowrap text-xs',
+        render: (row) => {
+          const staffName = resolveOrderStaffName(row);
+          if (!staffName) {
+            return <span className="text-stone-400">—</span>;
+          }
+          return (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
+              <UserIcon className="w-3 h-3 text-teal-600 shrink-0" aria-hidden="true" />
+              <span>{staffName}</span>
+            </span>
+          );
+        },
+      },
+      {
+        key: 'payment',
+        header: locale === 'en' ? 'Payment' : 'Thanh Toán',
+        className: 'whitespace-nowrap text-xs font-semibold text-stone-700',
+        render: (row) =>
+          row.paymentMethod === 'CASH'
+            ? t.staffPortal.posPaymentCash
+            : t.staffPortal.posPaymentBank,
+      },
+      {
+        key: 'status',
+        header: locale === 'en' ? 'Status' : 'Trạng Thái',
+        className: 'whitespace-nowrap',
+        render: (row) => (
+          <span
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+              row.status === 'CANCELLED'
+                ? 'bg-red-50 text-red-700 border-red-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            {t.ordersPage.statuses[row.status]}
+          </span>
+        ),
+      },
+      {
+        key: 'totalAmount',
+        header: locale === 'en' ? 'Amount' : 'Tổng Tiền',
+        headerClassName: 'text-right',
+        className: 'text-right whitespace-nowrap font-extrabold tabular-nums text-[#231812]',
+        render: (row) => formatCurrencyVND(row.totalAmount, locale),
+      },
+      {
+        key: 'actions',
+        header: locale === 'en' ? 'Action' : 'Thao Tác',
+        headerClassName: 'text-right',
+        className: 'text-right whitespace-nowrap',
+        render: (row) => {
+          const canCancel =
+            row.status !== 'CANCELLED' && canUserModifyOrder(row, user);
+          if (!canCancel) {
+            return <span className="text-xs text-stone-300">—</span>;
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => setCancellingOrder(row)}
+              className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>{t.staffPortal.cancelPosBtn}</span>
+            </button>
+          );
+        },
+      },
+    ],
+    [locale, t, user]
   );
 
   const applyPresetToday = () => {
@@ -364,6 +481,44 @@ export function StaffSalesReportView() {
             />
           </div>
         }
+      />
+
+      {/* POS Orders Table with Staff Attribution */}
+      {posOrders.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-sm font-extrabold text-[#231812] flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-[#F37021]" />
+              <span>
+                {t.staffPortal.salesOrdersTitle} ({formatNumber(posOrders.length)})
+              </span>
+            </h2>
+          </div>
+          <PortalDataTable
+            columns={orderColumns}
+            data={posOrders}
+            keyExtractor={(row) => row.id}
+            isLoading={isLoading}
+          />
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(cancellingOrder)}
+        title={t.staffPortal.cancelPosConfirmTitle}
+        subtitle={cancellingOrder?.orderCode}
+        description={t.staffPortal.cancelPosConfirmDesc}
+        confirmLabel={t.staffPortal.cancelPosBtn}
+        variant="danger"
+        isPending={cancelPosMutation.isPending}
+        onCancel={() => {
+          if (!cancelPosMutation.isPending) setCancellingOrder(null);
+        }}
+        onConfirm={() => {
+          if (cancellingOrder) {
+            cancelPosMutation.mutate(cancellingOrder.id);
+          }
+        }}
       />
     </div>
   );

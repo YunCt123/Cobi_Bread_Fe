@@ -8,3 +8,4 @@ export * from './scrollLock';
 export * from './orderBreakdown';
 export * from './roleRouting';
 export * from './posCart';
+export * from './posPermissions';

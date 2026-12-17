@@ -9,6 +9,7 @@ export type B2bRfqStatus =
   | 'CONTACTED'
   | 'QUOTED'
   | 'WON'
+  | 'COMPLETED'
   | 'LOST'
   | 'CANCELLED';
 

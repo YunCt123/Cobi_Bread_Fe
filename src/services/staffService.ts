@@ -32,11 +32,72 @@ export const staffService = {
     return unwrapObject(data);
   },
 
+  listPosOrders: async (params?: {
+    date?: string;
+    from?: string;
+    to?: string;
+    branchId?: string;
+    staffId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    data: Order[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }> => {
+    const cleanParams = params
+      ? Object.fromEntries(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+        )
+      : undefined;
+    const { data } = await api.get<
+      | {
+          data?: Order[];
+          meta?: { total: number; page: number; limit: number; totalPages: number };
+        }
+      | Order[]
+    >(API_ENDPOINTS.STAFF.POS_ORDERS, {
+      params: cleanParams && Object.keys(cleanParams).length > 0 ? cleanParams : undefined,
+    });
+
+    if (Array.isArray(data)) {
+      return {
+        data,
+        meta: {
+          total: data.length,
+          page: params?.page ?? 1,
+          limit: params?.limit ?? (data.length || 10),
+          totalPages: data.length > 0 ? 1 : 0,
+        },
+      };
+    }
+
+    const list = Array.isArray(data?.data) ? data.data : [];
+    return {
+      data: list,
+      meta: data?.meta ?? {
+        total: list.length,
+        page: params?.page ?? 1,
+        limit: params?.limit ?? 10,
+        totalPages: list.length > 0 ? 1 : 0,
+      },
+    };
+  },
+
+  cancelPosOrder: async (id: string): Promise<Order> => {
+    const { data } = await api.patch<Order | { data?: Order }>(
+      API_ENDPOINTS.STAFF.CANCEL_POS_ORDER(id)
+    );
+    return unwrapObject(data);
+  },
+
   getSalesReport: async (params?: {
     date?: string;
     from?: string;
     to?: string;
     branchId?: string;
+    staffId?: string;
   }): Promise<StaffSalesReport> => {
     const cleanParams = params
       ? Object.fromEntries(

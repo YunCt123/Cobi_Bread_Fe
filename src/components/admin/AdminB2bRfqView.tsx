@@ -51,35 +51,13 @@ import type {
   UpdateB2bRfqStatusInput,
 } from '@/types';
 import { getDefaultHomeRouteForRole } from '@/utils/roleRouting';
+import {
+  B2B_RFQ_STATUSES as RFQ_STATUSES,
+  B2B_RFQ_STATUS_BADGE_STYLES as STATUS_BADGE_STYLES,
+  B2B_RFQ_STATUS_DOT_COLORS as STATUS_DOT_COLORS,
+} from '@/constants/b2bRfq';
 import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
-
-const RFQ_STATUSES: B2bRfqStatus[] = [
-  'NEW',
-  'CONTACTED',
-  'QUOTED',
-  'WON',
-  'LOST',
-  'CANCELLED',
-];
-
-const STATUS_BADGE_STYLES: Record<B2bRfqStatus, string> = {
-  NEW: 'bg-sky-50 text-sky-700 border-sky-200',
-  CONTACTED: 'bg-amber-50 text-amber-700 border-amber-200',
-  QUOTED: 'bg-purple-50 text-purple-700 border-purple-200',
-  WON: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  LOST: 'bg-rose-50 text-rose-700 border-rose-200',
-  CANCELLED: 'bg-stone-100 text-stone-600 border-stone-200',
-};
-
-const STATUS_DOT_COLORS: Record<B2bRfqStatus, string> = {
-  NEW: 'bg-sky-500',
-  CONTACTED: 'bg-amber-500',
-  QUOTED: 'bg-purple-500',
-  WON: 'bg-emerald-500',
-  LOST: 'bg-rose-500',
-  CANCELLED: 'bg-stone-400',
-};
 
 const BUSINESS_TYPE_BADGE_STYLES: Record<BusinessType, string> = {
   CAFE: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -231,6 +209,7 @@ export function AdminB2bRfqView() {
     CONTACTED: rfqsMeta?.statusCounts?.CONTACTED ?? 0,
     QUOTED: rfqsMeta?.statusCounts?.QUOTED ?? 0,
     WON: rfqsMeta?.statusCounts?.WON ?? 0,
+    COMPLETED: rfqsMeta?.statusCounts?.COMPLETED ?? 0,
     LOST: rfqsMeta?.statusCounts?.LOST ?? 0,
     CANCELLED: rfqsMeta?.statusCounts?.CANCELLED ?? 0,
   };
@@ -430,6 +409,7 @@ export function AdminB2bRfqView() {
   const canApproveRfq = Boolean(
     selectedRfq &&
       selectedRfq.status !== 'WON' &&
+      selectedRfq.status !== 'COMPLETED' &&
       selectedRfq.status !== 'CANCELLED'
   );
   const approvedEmail =
@@ -675,7 +655,7 @@ export function AdminB2bRfqView() {
                     <Building2 className="w-3.5 h-3.5 text-[#F37021]" />
                     <span>{t.b2bRfq.colCompany}</span>
                   </p>
-                  <p className="text-lg font-black text-[#231812]">
+                  <p className="text-lg font-black text-[#231812] break-words [overflow-wrap:anywhere]">
                     {selectedRfq.companyName}
                   </p>
                   {selectedRfq.rfqCode ? (
@@ -837,7 +817,7 @@ export function AdminB2bRfqView() {
                     {selectedRfq.productInterests.map((item) => (
                       <span
                         key={item}
-                        className="px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-[#B45309]"
+                        className="px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-[#B45309] break-words [overflow-wrap:anywhere] max-w-full"
                       >
                         {item}
                       </span>
@@ -854,7 +834,7 @@ export function AdminB2bRfqView() {
                   <MessageSquareText className="w-3.5 h-3.5 text-[#F37021]" />
                   {t.b2bRfq.notesLabel}
                 </p>
-                <div className="p-3.5 rounded-xl bg-[#FDFBF7] border border-[#EFE4D8] text-sm text-[#231812] whitespace-pre-wrap leading-relaxed">
+                <div className="p-3.5 rounded-xl bg-[#FDFBF7] border border-[#EFE4D8] text-sm text-[#231812] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                   {selectedRfq.notes?.trim() || t.b2bRfq.notProvided}
                 </div>
               </div>

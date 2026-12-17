@@ -62,6 +62,7 @@ export const API_ENDPOINTS = {
   },
   STAFF: {
     POS_ORDERS: '/staff/pos-orders',
+    CANCEL_POS_ORDER: (id: string) => `/staff/pos-orders/${id}/cancel`,
     SALES_REPORT: '/staff/reports/sales',
     STOCK_REPORTS: '/staff/stock-reports',
     MARK_STOCK_REPORT_READ: (id: string) => `/staff/stock-reports/${id}/read`,

@@ -18,6 +18,7 @@ export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED';
 export type DeliveryType = 'EXPRESS_NOW' | 'SCHEDULED' | 'PICKUP';
 
 export interface ShippingAddress {
+  type?: string;
   recipientName: string;
   phone: string;
   address: string;
@@ -55,7 +56,9 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderCode: string;
-  userId: string;
+  userId: string | null;
+  staffId?: string | null;
+  staffName?: string | null;
   branchId?: string | null;
   customerEmail?: string | null;
   customerName?: string | null;
@@ -91,7 +94,12 @@ export interface Order {
     email: string;
     fullName: string;
     phone?: string | null;
-  };
+  } | null;
+  staff?: {
+    id: string;
+    fullName: string;
+    email?: string;
+  } | null;
 }
 
 export interface VnpayCreatePaymentResponse {

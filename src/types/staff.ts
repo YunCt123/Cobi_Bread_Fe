@@ -1,3 +1,4 @@
+import type { OrderStatus, PaymentMethod, PaymentStatus } from './order';
 import type { StorageType } from './product';
 
 export type PosPaymentMethod = 'CASH' | 'BANK_TRANSFER';
@@ -27,8 +28,29 @@ export interface StaffSalesReportProduct {
   totalRevenue?: number;
 }
 
+export interface StaffSalesReportStaffBreakdown {
+  staffId: string | null;
+  staffName: string | null;
+  totalOrders: number;
+  totalRevenue: number;
+  totalItemsSold: number;
+}
+
+export interface StaffSalesReportOrder {
+  id: string;
+  orderCode: string;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  totalAmount: number;
+  createdAt: string;
+  staffId?: string | null;
+  staffName?: string | null;
+}
+
 export interface StaffSalesReport {
   branchId: string | null;
+  staffId?: string | null;
   range: {
     from: string;
     to: string;
@@ -43,6 +65,8 @@ export interface StaffSalesReport {
     };
   };
   productsSold: StaffSalesReportProduct[];
+  staffBreakdown?: StaffSalesReportStaffBreakdown[];
+  orders?: StaffSalesReportOrder[];
 }
 
 export type StockReportStatus = 'NEW' | 'READ';
@@ -66,6 +90,10 @@ export interface StockReportItem {
   remainingQty: number;
   restockQty?: number | null;
   note?: string | null;
+  name?: string;
+  nameEn?: string | null;
+  sku?: string;
+  storageType?: StorageType;
   product?: {
     id: string;
     name: string;
@@ -79,6 +107,7 @@ export interface StockReport {
   id: string;
   branchId: string;
   staffId?: string;
+  staffName?: string | null;
   status: StockReportStatus;
   note?: string | null;
   readAt?: string | null;

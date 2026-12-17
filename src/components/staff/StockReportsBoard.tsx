@@ -27,6 +27,10 @@ import {
   type DataTableColumn,
 } from '@/components/common';
 import { formatDateTime, formatNumber } from '@/utils/format';
+import {
+  isStockReportOwner,
+  resolveStockReportReporterName,
+} from '@/utils/posPermissions';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import type { StockReport, StockReportItemInput, StockReportStatus } from '@/types';
@@ -251,16 +255,33 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
       {
         key: 'staff',
         header: t.staffPortal.stockColStaff,
-        render: (row) => (
-          <div>
-            <p className="text-xs font-bold text-[#231812]">
-              {row.staff?.fullName || '—'}
-            </p>
-            {row.staff?.email && (
-              <p className="text-[11px] text-stone-400">{row.staff.email}</p>
-            )}
-          </div>
-        ),
+        render: (row) => {
+          const reporterName = resolveStockReportReporterName(row) || '—';
+          const isMine = isStockReportOwner(row, user);
+          return (
+            <div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-xs font-bold text-[#231812]">{reporterName}</p>
+                {mode === 'STAFF' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isMine
+                        ? 'bg-orange-50 text-[#B45309] border-orange-200'
+                        : 'bg-stone-100 text-stone-500 border-stone-200'
+                    }`}
+                  >
+                    {isMine
+                      ? t.staffPortal.myReportBadge
+                      : t.staffPortal.readOnlyBadge}
+                  </span>
+                )}
+              </div>
+              {row.staff?.email && (
+                <p className="text-[11px] text-stone-400">{row.staff.email}</p>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: 'summary',
@@ -342,7 +363,7 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
     );
 
     return cols;
-  }, [t, locale, mode, markReadMutation]);
+  }, [t, locale, mode, markReadMutation, user]);
 
   return (
     <AdminListShell
@@ -512,7 +533,7 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
                   {t.staffPortal.stockColStaff}
                 </p>
                 <p className="font-bold text-[#231812]">
-                  {selectedReport.staff?.fullName || '—'}
+                  {resolveStockReportReporterName(selectedReport) || '—'}
                 </p>
                 {selectedReport.staff?.email && (
                   <p className="text-[11px] text-stone-500">
@@ -576,11 +597,13 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
                         <p className="font-bold text-[#231812]">
                           {item.product
                             ? getLocalizedProductName(item.product, locale)
-                            : item.productId}
+                            : locale === 'en' && item.nameEn
+                            ? item.nameEn
+                            : item.name || item.productId}
                         </p>
-                        {item.product?.sku && (
+                        {(item.product?.sku || item.sku) && (
                           <p className="text-[11px] font-mono text-stone-400">
-                            {item.product.sku}
+                            {item.product?.sku || item.sku}
                           </p>
                         )}
                       </td>

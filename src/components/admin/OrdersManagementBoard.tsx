@@ -33,21 +33,34 @@ import {
   Boxes,
   Mail,
 } from 'lucide-react';
-import { branchesApi, inventoryApi, ordersApi } from '@/services';
+import { branchesApi, inventoryApi, ordersApi, staffApi, usersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
-import { Branch, Order, OrderPackingSlip, OrderStatus } from '@/types';
+import { Branch, Order, OrderPackingSlip, OrderStatus, User } from '@/types';
 import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
 import { sanitizeAvailableQty } from '@/utils/stock';
+import {
+  canUserModifyOrder,
+  isPosOrder,
+  resolveOrderStaffName,
+} from '@/utils/posPermissions';
 import { formatVND } from '@/components/storefront/ProductCard';
 import {
   AdminListShell,
   BranchSelect,
+  ConfirmDialog,
   PortalDataTable,
   PortalPageHeader,
   TablePagination,
   EmptyState,
   type DataTableColumn,
 } from '@/components/common';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   SCROLL_LOCK_ALLOW_ATTR,
   useLockBodyScroll,
@@ -98,6 +111,7 @@ export default function OrdersManagementBoard({
   const managerBranchId = user?.branchId || undefined;
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
+  const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -105,6 +119,7 @@ export default function OrdersManagementBoard({
   const [pageSize, setPageSize] = useState(10);
 
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [cancellingPosOrder, setCancellingPosOrder] = useState<Order | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
 
@@ -138,6 +153,21 @@ export default function OrdersManagementBoard({
     ? managerBranchId
     : selectedBranchId || undefined;
 
+  // Fetch STAFF list for Admin / Branch Manager staff filter dropdown
+  const { data: staffOptions = [] } = useQuery<User[]>({
+    queryKey: ['portal-orders-staff-filter', effectiveQueryBranchId || 'ALL'],
+    queryFn: () =>
+      usersApi.getAll({
+        role: 'STAFF',
+        branchId: effectiveQueryBranchId,
+      }),
+    enabled: !isStaffRole,
+    staleTime: 60_000,
+  });
+
+  const effectiveStaffId =
+    !isStaffRole && selectedStaffId !== 'ALL' ? selectedStaffId : undefined;
+
   const {
     data: ordersRes,
     isLoading,
@@ -149,6 +179,7 @@ export default function OrdersManagementBoard({
       'portal-orders',
       isStaffRole ? 'STAFF' : isManagerRole ? 'MANAGER' : 'ADMIN',
       effectiveQueryBranchId || 'ALL',
+      effectiveStaffId || 'ALL',
       activeTab,
       debouncedSearch,
       page,
@@ -157,6 +188,7 @@ export default function OrdersManagementBoard({
     queryFn: () =>
       ordersApi.getAllPaged({
         branchId: effectiveQueryBranchId,
+        staffId: effectiveStaffId,
         statusGroup: activeTab === 'ALL' ? undefined : activeTab,
         search: debouncedSearch || undefined,
         page,
@@ -188,13 +220,17 @@ export default function OrdersManagementBoard({
   );
 
   const orders = useMemo(() => {
+    // STAFF: Backend strictly scopes to own POS orders — FE must not client-filter further
+    if (isStaffRole) {
+      return rawOrders;
+    }
     if (isManagerRole && managerBranchId) {
       return rawOrders.filter(
         (o) => !o.branchId || o.branchId === managerBranchId || o.branch?.id === managerBranchId
       );
     }
     return rawOrders;
-  }, [rawOrders, isManagerRole, managerBranchId]);
+  }, [rawOrders, isStaffRole, isManagerRole, managerBranchId]);
 
   // Detect newly arrived PENDING orders on polling (BE trả pendingOrders trong meta)
   useEffect(() => {
@@ -317,6 +353,33 @@ export default function OrdersManagementBoard({
         getApiErrorMessage(
           err,
           locale === 'en' ? 'Failed to assign branch' : 'Không thể điều phối chi nhánh'
+        )
+      );
+    },
+    onSettled: () => {
+      setUpdatingOrderId(null);
+    },
+  });
+
+  const cancelPosMutation = useMutation({
+    mutationFn: (orderId: string) => staffApi.cancelPosOrder(orderId),
+    onMutate: (orderId) => {
+      setUpdatingOrderId(orderId);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-shell-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-sales-report'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-pos-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+      toast.success(t.staffPortal.cancelPosSuccessToast);
+      setCancellingPosOrder(null);
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          locale === 'en' ? 'Failed to cancel POS order' : 'Không thể hủy đơn POS'
         )
       );
     },
@@ -462,6 +525,25 @@ export default function OrdersManagementBoard({
       ),
     },
     {
+      key: 'staff',
+      header: t.staffPortal.staffColLabel,
+      className: 'whitespace-nowrap text-xs',
+      render: (order) => {
+        const staffName = resolveOrderStaffName(order);
+        if (!staffName) {
+          return <span className="text-stone-400">—</span>;
+        }
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
+            <UserIcon className="w-3 h-3 text-teal-600 shrink-0" aria-hidden="true" />
+            <span className="max-w-[140px] truncate" title={staffName}>
+              {staffName}
+            </span>
+          </span>
+        );
+      },
+    },
+    {
       key: 'branch',
       header: locale === 'en' ? 'Fulfillment Branch' : 'Chi Nhánh Xử Lý',
       className: 'whitespace-nowrap text-xs',
@@ -473,22 +555,24 @@ export default function OrdersManagementBoard({
               <Store className="w-3 h-3 text-amber-600" />
               {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
             </span>
-            <BranchSelect
-              className="w-48"
-              triggerClassName="h-8 border-amber-300 text-[11px]"
-              ariaLabel="Assign branch"
-              disabled={isUpdating}
-              value=""
-              placeholder={
-                locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
-              }
-              onValueChange={(val) => {
-                if (val) {
-                  assignBranchMutation.mutate({ orderId: order.id, branchId: val });
+            {!isStaffRole && (
+              <BranchSelect
+                className="w-48"
+                triggerClassName="h-8 border-amber-300 text-[11px]"
+                ariaLabel="Assign branch"
+                disabled={isUpdating}
+                value=""
+                placeholder={
+                  locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
                 }
-              }}
-              branches={branches}
-            />
+                onValueChange={(val) => {
+                  if (val) {
+                    assignBranchMutation.mutate({ orderId: order.id, branchId: val });
+                  }
+                }}
+                branches={branches}
+              />
+            )}
           </div>
         ) : (
           <div className="space-y-1">
@@ -595,7 +679,10 @@ export default function OrdersManagementBoard({
       headerClassName: 'text-right',
       className: 'text-right whitespace-nowrap',
       render: (order) => {
-        const nextActions = getNextActions(order.status);
+        const canModify = canUserModifyOrder(order, user);
+        const nextActions = canModify ? getNextActions(order.status) : [];
+        const canCancelPos =
+          canModify && isPosOrder(order) && order.status === 'DELIVERED';
         const isUpdating = updatingOrderId === order.id;
         return (
           <div className="inline-flex items-center gap-1.5">
@@ -627,10 +714,23 @@ export default function OrdersManagementBoard({
               </button>
             ))}
 
+            {canCancelPos && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => setCancellingPosOrder(order)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 disabled:opacity-50"
+              >
+                <XCircle className="w-3 h-3" />
+                <span>{t.staffPortal.cancelPosBtn}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSelectedOrder(order)}
               title={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
+              aria-label={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
               className="p-1.5 rounded-lg border border-stone-200 hover:border-[#F37021] text-stone-600 hover:text-[#F37021] cursor-pointer"
             >
               <Eye className="w-4 h-4" />
@@ -691,18 +791,51 @@ export default function OrdersManagementBoard({
               <>
                 {!isManagerRole && (
                   <BranchSelect
-                    className="w-full sm:w-60"
+                    className="w-full sm:w-56"
                     triggerClassName="bg-[#F8F7F4]"
                     ariaLabel="Filter by branch"
                     value={selectedBranchId || 'ALL'}
                     onValueChange={(val) => {
                       setSelectedBranchId(val === 'ALL' ? '' : val);
+                      setSelectedStaffId('ALL');
                       setPage(1);
                     }}
                     branches={branches}
                     showCity
                     allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
                   />
+                )}
+
+                {!isStaffRole && (
+                  <div className="w-full sm:w-52">
+                    <Select
+                      value={selectedStaffId}
+                      onValueChange={(val) => {
+                        setSelectedStaffId(val);
+                        setPage(1);
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label={t.staffPortal.filterByStaffLabel}
+                        className="h-10 bg-[#F8F7F4]"
+                      >
+                        <SelectValue placeholder={t.staffPortal.allStaffOption} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">
+                          {t.staffPortal.allStaffOption}
+                        </SelectItem>
+                        {staffOptions.map((st) => (
+                          <SelectItem key={st.id} value={st.id}>
+                            {st.fullName}
+                            {!isManagerRole && st.branch?.name
+                              ? ` (${getLocalizedBranchName(st.branch, locale)})`
+                              : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 )}
 
                 <button
@@ -1056,6 +1189,15 @@ export default function OrdersManagementBoard({
                       {selectedOrder.paymentMethod} ({selectedOrder.paymentStatus})
                     </span>
                   </p>
+                  {resolveOrderStaffName(selectedOrder) && (
+                    <p className="text-teal-800 font-bold flex items-center gap-1.5 pt-0.5">
+                      <UserIcon className="w-3.5 h-3.5 text-teal-600" />
+                      <span>
+                        {t.staffPortal.staffColLabel}:{' '}
+                        {resolveOrderStaffName(selectedOrder)}
+                      </span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1181,31 +1323,64 @@ export default function OrdersManagementBoard({
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {getNextActions(selectedOrder.status).map((act) => (
-                  <button
-                    key={act.target}
-                    type="button"
-                    disabled={updatingOrderId === selectedOrder.id}
-                    onClick={() =>
-                      updateStatusMutation.mutate({
-                        orderId: selectedOrder.id,
-                        status: act.target,
-                      })
-                    }
-                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      act.variant === 'primary'
-                        ? 'bg-[#F37021] hover:bg-[#D95D14] text-white shadow-md shadow-[#F37021]/20'
-                        : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
-                    }`}
-                  >
-                    <span>{act.label}</span>
-                  </button>
-                ))}
+                {canUserModifyOrder(selectedOrder, user) &&
+                  getNextActions(selectedOrder.status).map((act) => (
+                    <button
+                      key={act.target}
+                      type="button"
+                      disabled={updatingOrderId === selectedOrder.id}
+                      onClick={() =>
+                        updateStatusMutation.mutate({
+                          orderId: selectedOrder.id,
+                          status: act.target,
+                        })
+                      }
+                      className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                        act.variant === 'primary'
+                          ? 'bg-[#F37021] hover:bg-[#D95D14] text-white shadow-md shadow-[#F37021]/20'
+                          : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
+                      }`}
+                    >
+                      <span>{act.label}</span>
+                    </button>
+                  ))}
+                {canUserModifyOrder(selectedOrder, user) &&
+                  isPosOrder(selectedOrder) &&
+                  selectedOrder.status === 'DELIVERED' && (
+                    <button
+                      type="button"
+                      disabled={updatingOrderId === selectedOrder.id}
+                      onClick={() => setCancellingPosOrder(selectedOrder)}
+                      className="px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>{t.staffPortal.cancelPosBtn}</span>
+                    </button>
+                  )}
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Confirm POS Order Cancel Dialog */}
+      <ConfirmDialog
+        open={Boolean(cancellingPosOrder)}
+        title={t.staffPortal.cancelPosConfirmTitle}
+        subtitle={cancellingPosOrder?.orderCode}
+        description={t.staffPortal.cancelPosConfirmDesc}
+        confirmLabel={t.staffPortal.cancelPosBtn}
+        variant="danger"
+        isPending={cancelPosMutation.isPending}
+        onCancel={() => {
+          if (!cancelPosMutation.isPending) setCancellingPosOrder(null);
+        }}
+        onConfirm={() => {
+          if (cancellingPosOrder) {
+            cancelPosMutation.mutate(cancellingPosOrder.id);
+          }
+        }}
+      />
 
       {/* Isolated Printable Bakery Packing Slip (@media print only) */}
       {selectedOrder && (

@@ -49,22 +49,38 @@ export const orderService = {
   },
   getAll: async (params?: {
     branchId?: string;
+    staffId?: string;
+    posOnly?: boolean;
     status?: OrderStatus;
     lang?: string;
   }): Promise<Order[]> => {
-    const { data } = await api.get<Order[]>(API_ENDPOINTS.ORDERS.BASE, { params });
-    return data;
+    const cleanParams = params
+      ? Object.fromEntries(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+        )
+      : undefined;
+    const { data } = await api.get<Order[] | { data?: Order[] }>(API_ENDPOINTS.ORDERS.BASE, {
+      params: cleanParams && Object.keys(cleanParams).length > 0 ? cleanParams : undefined,
+    });
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
   },
   getAllPaged: async (params: {
     branchId?: string;
+    staffId?: string;
+    posOnly?: boolean;
     statusGroup?: string;
     search?: string;
     page: number;
     limit: number;
   }): Promise<{ data: Order[]; meta: OrdersMeta }> => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+    );
     const { data } = await api.get<{ data: Order[]; meta: OrdersMeta }>(
       API_ENDPOINTS.ORDERS.BASE,
-      { params }
+      { params: cleanParams }
     );
     return data;
   },
