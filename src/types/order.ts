@@ -11,13 +11,14 @@ export type OrderStatus =
 
 export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER';
 
-export type PaymentMethod = ActivePaymentMethod | 'VNPAY' | 'MOMO';
+export type PaymentMethod = ActivePaymentMethod | 'CASH' | 'VNPAY' | 'MOMO';
 
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED';
 
 export type DeliveryType = 'EXPRESS_NOW' | 'SCHEDULED' | 'PICKUP';
 
 export interface ShippingAddress {
+  type?: string;
   recipientName: string;
   phone: string;
   address: string;
@@ -55,7 +56,9 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderCode: string;
-  userId: string;
+  userId: string | null;
+  staffId?: string | null;
+  staffName?: string | null;
   branchId?: string | null;
   customerEmail?: string | null;
   customerName?: string | null;
@@ -68,6 +71,7 @@ export interface Order {
   deliveryType: DeliveryType;
   subtotal?: number;
   totalItems?: number;
+  shippingFee?: number;
   totalAmount: number;
   discountAmount?: number;
   shippingAddress: ShippingAddress;
@@ -90,7 +94,12 @@ export interface Order {
     email: string;
     fullName: string;
     phone?: string | null;
-  };
+  } | null;
+  staff?: {
+    id: string;
+    fullName: string;
+    email?: string;
+  } | null;
 }
 
 export interface VnpayCreatePaymentResponse {
@@ -146,6 +155,8 @@ export interface OrderPackingSlip {
   shippingAddress?: ShippingAddress;
   note?: string | null;
   subtotal?: number;
+  shippingFee?: number;
+  discountAmount?: number;
   totalAmount?: number;
   totalItems?: number;
   branch?: Order['branch'];

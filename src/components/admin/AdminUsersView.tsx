@@ -9,8 +9,6 @@ import {
   UserPlus,
   Search,
   ShieldCheck,
-  Building2,
-  User as UserIcon,
   Store,
   Mail,
   Phone,
@@ -22,6 +20,7 @@ import {
   PortalPageHeader,
   PortalModal,
   PortalDataTable,
+  RoleBadge,
   TablePagination,
   EmptyState,
   ConfirmDialog,
@@ -41,12 +40,16 @@ import { Branch, CreateUserInput, Role, User } from '@/types';
 import { useTranslation, getLocalizedBranchName } from '@/i18n';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatNumber } from '@/utils/format';
+import {
+  getDefaultHomeRouteForRole,
+  requiresBranchAssignment,
+} from '@/utils/roleRouting';
 
 export function AdminUsersView() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user: currentUser, isHydrated } = useAuthStore();
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const [roleTab, setRoleTab] = useState<'ALL' | Role>('ALL');
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
@@ -84,7 +87,12 @@ export function AdminUsersView() {
       return;
     }
     if (currentUser.role !== 'ADMIN') {
-      router.push(currentUser.role === 'BRANCH_MANAGER' ? '/manager' : '/');
+      router.push(
+        getDefaultHomeRouteForRole(
+          currentUser.role,
+          Boolean(currentUser.mustChangePassword)
+        )
+      );
     }
   }, [isHydrated, currentUser, router]);
 
@@ -122,6 +130,8 @@ export function AdminUsersView() {
   const counts = {
     ALL: usersMeta?.roleCounts?.ALL ?? allUsers.length,
     CUSTOMER: usersMeta?.roleCounts?.CUSTOMER ?? 0,
+    B2B: usersMeta?.roleCounts?.B2B ?? 0,
+    STAFF: usersMeta?.roleCounts?.STAFF ?? 0,
     BRANCH_MANAGER: usersMeta?.roleCounts?.BRANCH_MANAGER ?? 0,
     ADMIN: usersMeta?.roleCounts?.ADMIN ?? 0,
   };
@@ -247,27 +257,53 @@ export function AdminUsersView() {
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const role = (formData.role || 'STAFF') as Role;
+    const needsBranch = requiresBranchAssignment(role);
+    const resolvedBranchId = needsBranch
+      ? formData.branchId || branches[0]?.id || ''
+      : null;
+
+    if (needsBranch && !resolvedBranchId) {
+      toast.error(
+        locale === 'en'
+          ? 'Please select an assigned branch for this role.'
+          : 'Vui lòng chọn chi nhánh gán cho vai trò này.'
+      );
+      return;
+    }
+
     createMutation.mutate({
       fullName: formData.fullName.trim(),
       email: formData.email.trim(),
       password: formData.password,
       phone: formData.phone?.trim() || undefined,
-      role: formData.role,
-      branchId: formData.role === 'BRANCH_MANAGER' ? formData.branchId || null : null,
+      role,
+      branchId: resolvedBranchId,
     });
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
+    const needsBranch = requiresBranchAssignment(editingUser.role);
+    const resolvedBranchId = needsBranch
+      ? editingUser.branchId || branches[0]?.id || ''
+      : null;
+
+    if (needsBranch && !resolvedBranchId) {
+      toast.error(
+        locale === 'en'
+          ? 'Please select an assigned branch for this role.'
+          : 'Vui lòng chọn chi nhánh gán cho vai trò này.'
+      );
+      return;
+    }
+
     assignBranchMutation.mutate({
       id: editingUser.id,
       fullName: editingUser.fullName.trim(),
       role: editingUser.role,
-      branchId:
-        editingUser.role === 'BRANCH_MANAGER'
-          ? editingUser.branchId || branches[0]?.id || null
-          : null,
+      branchId: resolvedBranchId,
     });
   };
 
@@ -316,23 +352,7 @@ export function AdminUsersView() {
       key: 'role',
       header: locale === 'en' ? 'Role' : 'Vai Trò',
       className: 'px-5 py-4 whitespace-nowrap',
-      render: (u) =>
-        u.role === 'ADMIN' ? (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-[11px] font-bold">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            ADMIN
-          </span>
-        ) : u.role === 'BRANCH_MANAGER' ? (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
-            <Building2 className="w-3.5 h-3.5" />
-            BRANCH_MANAGER
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 text-[11px] font-semibold">
-            <UserIcon className="w-3.5 h-3.5" />
-            CUSTOMER
-          </span>
-        ),
+      render: (u) => <RoleBadge role={u.role} />,
     },
     {
       key: 'branch',
@@ -430,13 +450,13 @@ export function AdminUsersView() {
             }
             title={
               locale === 'en'
-                ? 'Users, Branch Managers & Admins'
-                : 'Quản Lý Tài Khoản & Manager Chi Nhánh'
+                ? 'Users, Staff, B2B & Branch Managers'
+                : 'Quản Lý Tài Khoản, Nhân Viên & Đối Tác B2B'
             }
             description={
               locale === 'en'
-                ? 'Provision Branch Manager accounts assigned to each of the 5 stores and control access status from real backend data.'
-                : 'Tạo tài khoản Manager gán trực tiếp vào từng chi nhánh trong 5 cơ sở Cobi Bread, khóa/mở khóa và xóa tài khoản.'
+                ? 'Provision Branch Manager and Staff accounts per store, review B2B partners, and manage account access.'
+                : 'Tạo tài khoản Quản lý / Nhân viên gán trực tiếp theo chi nhánh, theo dõi đối tác B2B, khóa/mở khóa và phân quyền.'
             }
             icon={<Users className="w-6 h-6" />}
             actionLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản mới'}
@@ -469,17 +489,27 @@ export function AdminUsersView() {
                   },
                   {
                     id: 'CUSTOMER' as const,
-                    label: locale === 'en' ? 'Customers' : 'Khách hàng',
+                    label: t.roles.CUSTOMER,
                     count: counts.CUSTOMER,
                   },
                   {
+                    id: 'B2B' as const,
+                    label: t.roles.B2B,
+                    count: counts.B2B,
+                  },
+                  {
+                    id: 'STAFF' as const,
+                    label: t.roles.STAFF,
+                    count: counts.STAFF,
+                  },
+                  {
                     id: 'BRANCH_MANAGER' as const,
-                    label: locale === 'en' ? 'Branch Managers' : 'Manager chi nhánh',
+                    label: t.roles.BRANCH_MANAGER,
                     count: counts.BRANCH_MANAGER,
                   },
                   {
                     id: 'ADMIN' as const,
-                    label: locale === 'en' ? 'Admins' : 'Admin',
+                    label: t.roles.ADMIN,
                     count: counts.ADMIN,
                   },
                 ].map((tab) => (
@@ -669,20 +699,33 @@ export function AdminUsersView() {
               </label>
               <Select
                 value={formData.role || 'BRANCH_MANAGER'}
-                onValueChange={(val) => setFormData({ ...formData, role: val as Role })}
+                onValueChange={(val) => {
+                  const nextRole = val as Role;
+                  setFormData({
+                    ...formData,
+                    role: nextRole,
+                    branchId: requiresBranchAssignment(nextRole)
+                      ? formData.branchId || branches[0]?.id || ''
+                      : '',
+                  });
+                }}
               >
                 <SelectTrigger aria-label="Select user role">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="BRANCH_MANAGER">BRANCH_MANAGER</SelectItem>
-                  <SelectItem value="ADMIN">ADMIN</SelectItem>
-                  <SelectItem value="CUSTOMER">CUSTOMER</SelectItem>
+                  <SelectItem value="STAFF">{t.roles.STAFF} (STAFF)</SelectItem>
+                  <SelectItem value="BRANCH_MANAGER">
+                    {t.roles.BRANCH_MANAGER} (BRANCH_MANAGER)
+                  </SelectItem>
+                  <SelectItem value="B2B">{t.roles.B2B} (B2B)</SelectItem>
+                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER} (CUSTOMER)</SelectItem>
+                  <SelectItem value="ADMIN">{t.roles.ADMIN} (ADMIN)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            {formData.role === 'BRANCH_MANAGER' && (
+            {requiresBranchAssignment((formData.role || 'CUSTOMER') as Role) && (
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5 truncate">
                   {locale === 'en' ? 'Assigned Branch *' : 'Chi nhánh gán *'}
@@ -755,29 +798,33 @@ export function AdminUsersView() {
               </label>
               <Select
                 value={editingUser.role}
-                onValueChange={(val) =>
+                onValueChange={(val) => {
+                  const nextRole = val as Role;
                   setEditingUser({
                     ...editingUser,
-                    role: val as Role,
-                    branchId:
-                      val === 'BRANCH_MANAGER'
-                        ? editingUser.branchId || branches[0]?.id || ''
-                        : null,
-                  })
-                }
+                    role: nextRole,
+                    branchId: requiresBranchAssignment(nextRole)
+                      ? editingUser.branchId || branches[0]?.id || ''
+                      : null,
+                  });
+                }}
               >
                 <SelectTrigger aria-label="Edit user system role">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="CUSTOMER">CUSTOMER</SelectItem>
-                  <SelectItem value="BRANCH_MANAGER">BRANCH_MANAGER</SelectItem>
-                  <SelectItem value="ADMIN">ADMIN</SelectItem>
+                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER} (CUSTOMER)</SelectItem>
+                  <SelectItem value="B2B">{t.roles.B2B} (B2B)</SelectItem>
+                  <SelectItem value="STAFF">{t.roles.STAFF} (STAFF)</SelectItem>
+                  <SelectItem value="BRANCH_MANAGER">
+                    {t.roles.BRANCH_MANAGER} (BRANCH_MANAGER)
+                  </SelectItem>
+                  <SelectItem value="ADMIN">{t.roles.ADMIN} (ADMIN)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            {editingUser.role === 'BRANCH_MANAGER' && (
+            {requiresBranchAssignment(editingUser.role) && (
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase mb-1.5">
                   {locale === 'en' ? 'Assigned Branch *' : 'Chi nhánh phụ trách *'}

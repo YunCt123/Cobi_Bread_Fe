@@ -3,7 +3,6 @@ import { Be_Vietnam_Pro, Lora } from "next/font/google";
 import "./globals.css";
 import AppProviders from '@/providers/AppProviders';
 import CartDrawer from '@/components/storefront/CartDrawer';
-import { Toaster } from "sonner";
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
@@ -49,13 +48,6 @@ export default function RootLayout({
         <AppProviders>
           {children}
           <CartDrawer />
-          <Toaster
-            richColors
-            position="top-center"
-            closeButton
-            offset={{ top: 72, left: 12, right: 12 }}
-            mobileOffset={{ top: 68, left: 12, right: 12 }}
-          />
         </AppProviders>
       </body>
     </html>

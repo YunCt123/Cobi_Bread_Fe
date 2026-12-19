@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  Award,
   Ban,
   Briefcase,
   Building2,
@@ -27,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { b2bRfqApi } from '@/services/b2bRfqService';
+import { B2B_RFQ_STATUS_BADGE_STYLES as STATUS_BADGE_MAP } from '@/constants/b2bRfq';
 import { B2bSubNav } from '@/components/storefront/B2bSubNav';
 import { ConfirmDialog, EmptyState } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
@@ -43,16 +45,8 @@ const PIPELINE_STEPS: Exclude<B2bRfqStatus, 'LOST' | 'CANCELLED'>[] = [
   'CONTACTED',
   'QUOTED',
   'WON',
+  'COMPLETED',
 ];
-
-const STATUS_BADGE_MAP: Record<B2bRfqStatus, string> = {
-  NEW: 'bg-sky-50 text-sky-700 border-sky-200',
-  CONTACTED: 'bg-amber-50 text-amber-700 border-amber-200',
-  QUOTED: 'bg-purple-50 text-purple-700 border-purple-200',
-  WON: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  LOST: 'bg-rose-50 text-rose-700 border-rose-200',
-  CANCELLED: 'bg-stone-100 text-stone-600 border-stone-200',
-};
 
 function RfqProgressBar({ status }: { status: B2bRfqStatus }) {
   const { t } = useTranslation();
@@ -93,11 +87,12 @@ function RfqProgressBar({ status }: { status: B2bRfqStatus }) {
     CONTACTED: PhoneCall,
     QUOTED: FileSpreadsheet,
     WON: CheckCircle2,
+    COMPLETED: Award,
   };
 
   return (
     <div className="rounded-2xl border border-[#EFE4D8] bg-[#FAF7F2]/70 p-3 sm:p-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {PIPELINE_STEPS.map((step, idx) => {
           const StepIcon = icons[step];
           const isCompleted = idx <= currentIndex;
@@ -108,7 +103,9 @@ function RfqProgressBar({ status }: { status: B2bRfqStatus }) {
               key={step}
               className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 border transition-all ${
                 isCurrent
-                  ? 'border-[#F37021] bg-white shadow-xs text-[#231812]'
+                  ? step === 'COMPLETED'
+                    ? 'border-indigo-400 bg-indigo-50/70 shadow-xs text-indigo-950'
+                    : 'border-[#F37021] bg-white shadow-xs text-[#231812]'
                   : isCompleted
                   ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
                   : 'border-transparent bg-white/60 text-stone-400'
@@ -117,7 +114,9 @@ function RfqProgressBar({ status }: { status: B2bRfqStatus }) {
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
                   isCurrent
-                    ? 'bg-[#F37021] text-white'
+                    ? step === 'COMPLETED'
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-[#F37021] text-white'
                     : isCompleted
                     ? 'bg-emerald-600 text-white'
                     : 'bg-stone-200/80 text-stone-500'
@@ -127,7 +126,7 @@ function RfqProgressBar({ status }: { status: B2bRfqStatus }) {
               </span>
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider opacity-60">
-                  {idx + 1}/4
+                  {idx + 1}/{PIPELINE_STEPS.length}
                 </p>
                 <p className="text-xs font-bold truncate">
                   {t.b2bRfq.progressSteps[step]}
@@ -305,7 +304,7 @@ function B2bRfqCard({ rfq, canCancel = false, onRequestCancel }: B2bRfqCardProps
 
       {/* Client notes if present */}
       {rfq.notes && rfq.notes.trim() ? (
-        <div className="rounded-2xl bg-[#FDFBF7] border border-[#EFE4D8] p-3.5 text-xs text-[#5C493E]">
+        <div className="rounded-2xl bg-[#FDFBF7] border border-[#EFE4D8] p-3.5 text-xs text-[#5C493E] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
           <span className="font-bold text-[#231812] mr-1.5">{t.b2bRfq.notesLabel}:</span>
           <span>{rfq.notes}</span>
         </div>
@@ -333,7 +332,7 @@ function B2bRfqCard({ rfq, canCancel = false, onRequestCancel }: B2bRfqCardProps
         </p>
 
         <p
-          className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
+          className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
             hasAdminNote ? 'font-semibold text-[#231812]' : 'text-stone-500 italic'
           }`}
         >

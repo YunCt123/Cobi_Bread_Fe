@@ -9,6 +9,7 @@ export type B2bRfqStatus =
   | 'CONTACTED'
   | 'QUOTED'
   | 'WON'
+  | 'COMPLETED'
   | 'LOST'
   | 'CANCELLED';
 
@@ -78,4 +79,33 @@ export interface TrackB2bRfqParams {
 export interface UpdateB2bRfqStatusInput {
   status: B2bRfqStatus;
   adminNote?: string;
+}
+
+export interface ApproveB2bRfqInput {
+  adminNote?: string;
+}
+
+export interface ApproveB2bRfqResponse {
+  rfq?: B2bRfq;
+  data?: B2bRfq;
+  user?: {
+    id: string;
+    email: string;
+    fullName?: string;
+    role: string;
+    mustChangePassword?: boolean;
+    tempPasswordExpiresAt?: string | null;
+  };
+  account?: {
+    id?: string;
+    email?: string;
+    role?: string;
+    isNewAccount?: boolean;
+    tempPassword?: string;
+    tempPasswordExpiresAt?: string | null;
+  };
+  tempPassword?: string;
+  tempPasswordExpiresAt?: string | null;
+  isNewAccount?: boolean;
+  message?: string;
 }

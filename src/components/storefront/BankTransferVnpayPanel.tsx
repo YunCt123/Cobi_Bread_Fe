@@ -181,6 +181,12 @@ export function BankTransferVnpayPanel({ order }: BankTransferVnpayPanelProps) {
       {/* Bank Reference Details & Copyable Order Memo */}
       <div className="space-y-1 text-stone-700 pt-1 border-t border-amber-200/70">
         <p>
+          <span className="text-stone-500">{t.ordersPage.totalPaid}</span>{' '}
+          <strong className="font-black text-[#F37021] tabular-nums">
+            {formatCurrencyVND(paymentInfo?.totalAmount ?? order.totalAmount, locale)}
+          </strong>
+        </p>
+        <p>
           <span className="text-stone-500">{t.checkoutFlow.bankNameLabel}</span>{' '}
           <strong>{t.checkoutFlow.bankNameValue}</strong>
         </p>

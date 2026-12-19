@@ -1,4 +1,5 @@
 export * from './StatusBadge';
+export * from './RoleBadge';
 export * from './ConfirmDialog';
 export * from './EmptyState';
 export * from './Skeletons';

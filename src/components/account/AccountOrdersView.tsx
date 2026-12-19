@@ -30,6 +30,10 @@ import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { formatCurrencyVND, formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
+import {
+  formatOrderShippingFee,
+  getOrderMoneyBreakdown,
+} from '@/utils/orderBreakdown';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -50,19 +54,6 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   DELIVERED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   CANCELLED: 'bg-red-50 text-red-700 border-red-200',
 };
-
-// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
-// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
-// (BE tính: totalAmount = subtotal - discount + shippingFee).
-function getOrderBreakdown(order: Order) {
-  const itemsSubtotal = (order.items ?? []).reduce(
-    (sum, it) => sum + it.quantity * it.unitPrice,
-    0,
-  );
-  const discount = order.discountAmount ?? 0;
-  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
-  return { itemsSubtotal, discount, shippingFee };
-}
 
 export function AccountOrdersView() {
   const queryClient = useQueryClient();
@@ -245,7 +236,7 @@ export function AccountOrdersView() {
               STATUS_BADGE_CLASSES[order.status] ||
               'bg-stone-100 text-stone-700 border-stone-200';
             const statusLabel = t.ordersPage.statuses[order.status] || order.status;
-            const breakdown = getOrderBreakdown(order);
+            const breakdown = getOrderMoneyBreakdown(order);
 
             return (
               <div
@@ -384,11 +375,11 @@ export function AccountOrdersView() {
                       {t.checkoutPage.shippingFee}
                     </span>
                     <span className="font-bold text-[#231812] tabular-nums">
-                      {breakdown.shippingFee > 0
-                        ? formatCurrencyVND(breakdown.shippingFee, locale)
-                        : locale === 'en'
-                        ? 'Free (Pickup)'
-                        : 'Miễn phí (Nhận tại cửa hàng)'}
+                      {formatOrderShippingFee(
+                        breakdown.shippingFee,
+                        order.deliveryType,
+                        locale
+                      )}
                     </span>
                   </div>
                   {breakdown.discount > 0 && (

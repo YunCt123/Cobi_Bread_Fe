@@ -1,6 +1,8 @@
 import { api } from '@/api/axios';
 import { API_ENDPOINTS } from '@/constants/apiEndpoints';
 import type {
+  ApproveB2bRfqInput,
+  ApproveB2bRfqResponse,
   B2bRfq,
   CreateB2bRfqInput,
   QueryB2bRfqParams,
@@ -127,6 +129,19 @@ export const b2bRfqService = {
       body
     );
     return unwrapRfqItem(data);
+  },
+
+  approve: async (
+    id: string,
+    payload?: ApproveB2bRfqInput
+  ): Promise<ApproveB2bRfqResponse> => {
+    const body: ApproveB2bRfqInput =
+      payload?.adminNote !== undefined ? { adminNote: payload.adminNote } : {};
+    const { data } = await api.post<ApproveB2bRfqResponse>(
+      API_ENDPOINTS.B2B_RFQ.APPROVE(id),
+      body
+    );
+    return data;
   },
 };
 
