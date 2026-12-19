@@ -13,6 +13,8 @@ export const ORDER_STATUS_STYLES: Record<OrderStatus, string> = {
 export const ROLE_BADGE_STYLES: Record<Role, string> = {
   ADMIN: 'bg-purple-100 text-purple-800 border-purple-200',
   BRANCH_MANAGER: 'bg-blue-100 text-blue-800 border-blue-200',
+  STAFF: 'bg-teal-100 text-teal-800 border-teal-200',
+  B2B: 'bg-amber-100 text-amber-800 border-amber-200',
   CUSTOMER: 'bg-stone-100 text-stone-700 border-stone-200',
 };
 

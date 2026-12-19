@@ -2,6 +2,10 @@
 
 import React from 'react';
 import { formatCurrencyVND, formatDateTime, formatNumber } from '@/utils/format';
+import {
+  formatOrderShippingFee,
+  getOrderMoneyBreakdown,
+} from '@/utils/orderBreakdown';
 import { getLocalizedBranchName, getLocalizedProductName, useTranslation } from '@/i18n';
 import type { Order, OrderPackingSlip } from '@/types';
 
@@ -32,18 +36,18 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
   const createdAt = slip?.createdAt || order.createdAt;
   const totalItems =
     slip?.totalItems ?? items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const subtotal =
-    slip?.subtotal ??
-    items.reduce(
-      (sum, item) => sum + Number(item.lineTotal ?? item.unitPrice * item.quantity),
-      0
-    );
-  const totalAmount = slip?.totalAmount ?? order.totalAmount;
   const note = slip?.note ?? order.note;
   const deliveryType = slip?.deliveryType ?? order.deliveryType;
   const paymentMethod = slip?.paymentMethod ?? order.paymentMethod;
   const paymentStatus = slip?.paymentStatus ?? order.paymentStatus;
   const printedAt = slip?.printedAt || new Date().toISOString();
+  const moneyBreakdown = getOrderMoneyBreakdown({
+    items,
+    subtotal: slip?.subtotal ?? order.subtotal,
+    shippingFee: slip?.shippingFee ?? order.shippingFee,
+    discountAmount: slip?.discountAmount ?? order.discountAmount,
+    totalAmount: slip?.totalAmount ?? order.totalAmount,
+  });
 
   const deliveryLabel =
     deliveryType === 'EXPRESS_NOW'
@@ -214,11 +218,33 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
             </div>
             <div className="flex justify-between">
               <span>{t.packingSlip.subtotalLabel}:</span>
-              <strong className="tabular-nums">{formatCurrencyVND(subtotal)}</strong>
+              <strong className="tabular-nums">
+                {formatCurrencyVND(moneyBreakdown.itemsSubtotal, locale)}
+              </strong>
             </div>
+            <div className="flex justify-between">
+              <span>{t.checkoutPage.shippingFee}</span>
+              <strong className="tabular-nums">
+                {formatOrderShippingFee(
+                  moneyBreakdown.shippingFee,
+                  deliveryType,
+                  locale
+                )}
+              </strong>
+            </div>
+            {moneyBreakdown.discount > 0 && (
+              <div className="flex justify-between">
+                <span>{locale === 'en' ? 'Discount:' : 'Giảm giá:'}</span>
+                <strong className="tabular-nums">
+                  -{formatCurrencyVND(moneyBreakdown.discount, locale)}
+                </strong>
+              </div>
+            )}
             <div className="flex justify-between border-t border-stone-300 pt-1 text-[12px] font-black">
               <span>{t.packingSlip.totalLabel}:</span>
-              <span className="tabular-nums">{formatCurrencyVND(totalAmount)}</span>
+              <span className="tabular-nums">
+                {formatCurrencyVND(moneyBreakdown.totalAmount, locale)}
+              </span>
             </div>
           </div>
         </div>

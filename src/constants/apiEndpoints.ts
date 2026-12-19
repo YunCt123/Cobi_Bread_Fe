@@ -2,6 +2,7 @@ export const API_ENDPOINTS = {
   AUTH: {
     LOGIN: '/auth/login',
     REGISTER: '/auth/register',
+    CHANGE_PASSWORD: '/auth/change-password',
     ME: '/auth/me',
   },
   BRANCHES: {
@@ -57,6 +58,14 @@ export const API_ENDPOINTS = {
     BY_ID: (id: string) => `/b2b-rfq/${id}`,
     STATUS: (id: string) => `/b2b-rfq/${id}/status`,
     CANCEL: (id: string) => `/b2b-rfq/${id}/cancel`,
+    APPROVE: (id: string) => `/b2b-rfq/${id}/approve`,
+  },
+  STAFF: {
+    POS_ORDERS: '/staff/pos-orders',
+    CANCEL_POS_ORDER: (id: string) => `/staff/pos-orders/${id}/cancel`,
+    SALES_REPORT: '/staff/reports/sales',
+    STOCK_REPORTS: '/staff/stock-reports',
+    MARK_STOCK_REPORT_READ: (id: string) => `/staff/stock-reports/${id}/read`,
   },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',

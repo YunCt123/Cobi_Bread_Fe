@@ -39,6 +39,10 @@ import { BRAND_ASSETS } from '@/data/cobi-content';
 import { getApiErrorMessage } from '@/utils/error';
 import { getDefaultAddress, normalizeAddresses } from '@/utils/address';
 import {
+  formatOrderShippingFee,
+  getOrderMoneyBreakdown,
+} from '@/utils/orderBreakdown';
+import {
   clampQuantityToStock,
   resolveProductStockFromSnapshot,
   validateCartStockForBranch,
@@ -53,19 +57,6 @@ import {
   getLocalizedBranchName,
   getLocalizedBranchAddress,
 } from '@/i18n';
-
-// Tách các thành phần của tổng tiền đơn: tiền hàng, giảm giá, phí giao hàng.
-// Phí giao hàng suy ra từ totalAmount để luôn khớp số BE đã lưu
-// (BE tính: totalAmount = subtotal - discount + shippingFee).
-function getOrderBreakdown(order: Order) {
-  const itemsSubtotal = (order.items ?? []).reduce(
-    (sum, it) => sum + it.quantity * it.unitPrice,
-    0,
-  );
-  const discount = order.discountAmount ?? 0;
-  const shippingFee = Math.max(0, order.totalAmount - itemsSubtotal + discount);
-  return { itemsSubtotal, discount, shippingFee };
-}
 
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
@@ -370,8 +361,7 @@ export default function CheckoutPage() {
   };
 
   if (createdOrder) {
-    const transferMemo = `COBI ${createdOrder.orderCode}`;
-    const createdBreakdown = getOrderBreakdown(createdOrder);
+    const createdBreakdown = getOrderMoneyBreakdown(createdOrder);
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4 sm:p-6 py-12 sm:py-16">
         <div className="bg-white rounded-3xl p-6 sm:p-10 max-w-lg w-full text-center space-y-5 border border-stone-200 shadow-lg">
@@ -431,11 +421,11 @@ export default function CheckoutPage() {
             <div className="flex justify-between">
               <span className="text-stone-500">{t.checkoutPage.shippingFee}</span>
               <span className="font-bold">
-                {createdBreakdown.shippingFee > 0
-                  ? formatVND(createdBreakdown.shippingFee, locale)
-                  : locale === 'en'
-                  ? 'Free (Pickup)'
-                  : 'Miễn phí (Nhận tại cửa hàng)'}
+                {formatOrderShippingFee(
+                  createdBreakdown.shippingFee,
+                  createdOrder.deliveryType,
+                  locale
+                )}
               </span>
             </div>
             {createdBreakdown.discount > 0 && (

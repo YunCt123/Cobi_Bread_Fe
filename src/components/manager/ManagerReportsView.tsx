@@ -29,9 +29,10 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
-import { ordersApi, analyticsApi } from '@/services';
-import { Order, OrderStatus } from '@/types';
+import { ordersApi, analyticsApi, usersApi } from '@/services';
+import { Order, OrderStatus, User } from '@/types';
 import { formatVND } from '@/components/storefront/ProductCard';
+import { resolveOrderStaffName } from '@/utils/posPermissions';
 import {
   useTranslation,
   getLocalizedBranchName,
@@ -45,6 +46,7 @@ export function ManagerReportsView() {
 
   const [days, setDays] = useState<7 | 30>(30);
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
+  const [staffFilter, setStaffFilter] = useState<string>('ALL');
   const [searchInput, setSearchInput] = useState('');
 
   useEffect(() => {
@@ -58,9 +60,27 @@ export function ManagerReportsView() {
     }
   }, [isHydrated, user, router]);
 
+  const { data: staffOptions = [] } = useQuery<User[]>({
+    queryKey: ['manager-report-staff-list', user?.branchId],
+    queryFn: () =>
+      usersApi.getAll({
+        role: 'STAFF',
+        branchId: user?.branchId || undefined,
+      }),
+    enabled: Boolean(
+      isHydrated &&
+        user &&
+        (user.role === 'ADMIN' || user.role === 'BRANCH_MANAGER')
+    ),
+    staleTime: 60_000,
+  });
+
   const { data: orders = [], isLoading } = useQuery<Order[]>({
-    queryKey: ['manager-report-orders'],
-    queryFn: () => ordersApi.getAll(),
+    queryKey: ['manager-report-orders', staffFilter],
+    queryFn: () =>
+      ordersApi.getAll({
+        staffId: staffFilter === 'ALL' ? undefined : staffFilter,
+      }),
     enabled: Boolean(isHydrated && user && user.role !== 'CUSTOMER'),
   });
 
@@ -78,7 +98,7 @@ export function ManagerReportsView() {
       const q = searchInput.trim().toLowerCase();
       return `${o.orderCode} ${o.shippingAddress?.recipientName || ''} ${
         o.shippingAddress?.phone || ''
-      }`
+      } ${resolveOrderStaffName(o) || ''}`
         .toLowerCase()
         .includes(q);
     });
@@ -127,6 +147,7 @@ export function ManagerReportsView() {
             'Order Code',
             'Created At',
             'Branch',
+            'Staff',
             'Customer',
             'Phone',
             'Delivery Type',
@@ -139,6 +160,7 @@ export function ManagerReportsView() {
             'Mã Đơn Hàng',
             'Thời Gian Đặt',
             'Chi Nhánh',
+            'Nhân Viên',
             'Khách Hàng',
             'Số Điện Thoại',
             'Hình Thức Giao',
@@ -152,6 +174,7 @@ export function ManagerReportsView() {
       o.orderCode,
       formatDateTime(o.createdAt, 'vi'),
       o.branch ? getLocalizedBranchName(o.branch, locale) : user?.branch?.name || 'Cobi Bread',
+      resolveOrderStaffName(o) || '',
       o.shippingAddress?.recipientName || o.user?.fullName || '',
       o.shippingAddress?.phone || '',
       o.deliveryType,
@@ -319,6 +342,25 @@ export function ManagerReportsView() {
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-48">
+                <Select value={staffFilter} onValueChange={setStaffFilter}>
+                  <SelectTrigger
+                    aria-label={t.staffPortal.filterByStaffLabel}
+                    className="h-9 bg-[#F8F7F4]"
+                  >
+                    <SelectValue placeholder={t.staffPortal.allStaffOption} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">{t.staffPortal.allStaffOption}</SelectItem>
+                    {staffOptions.map((st) => (
+                      <SelectItem key={st.id} value={st.id}>
+                        {st.fullName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="w-48">
                 <Select
                   value={statusFilter}
                   onValueChange={(val) => setStatusFilter(val as 'ALL' | OrderStatus)}
@@ -376,6 +418,7 @@ export function ManagerReportsView() {
                   <tr>
                     <th className="px-4 py-3">{locale === 'en' ? 'Order Code' : 'Mã Đơn'}</th>
                     <th className="px-4 py-3">{locale === 'en' ? 'Date' : 'Ngày Đặt'}</th>
+                    <th className="px-4 py-3">{t.staffPortal.staffColLabel}</th>
                     <th className="px-4 py-3">{locale === 'en' ? 'Customer' : 'Khách Hàng'}</th>
                     <th className="px-4 py-3">{locale === 'en' ? 'Payment' : 'Thanh Toán'}</th>
                     <th className="px-4 py-3">{locale === 'en' ? 'Status' : 'Trạng Thái'}</th>
@@ -395,6 +438,15 @@ export function ManagerReportsView() {
                           <Calendar className="w-3.5 h-3.5" />
                           {formatDateTime(o.createdAt, locale)}
                         </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                        {resolveOrderStaffName(o) ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
+                            {resolveOrderStaffName(o)}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <p className="font-bold text-[#231812] text-xs">

@@ -1,6 +1,6 @@
 import type { User } from './user';
 
-export type Role = 'ADMIN' | 'BRANCH_MANAGER' | 'CUSTOMER';
+export type Role = 'ADMIN' | 'BRANCH_MANAGER' | 'STAFF' | 'B2B' | 'CUSTOMER';
 
 export interface LoginPayload {
   email: string;
@@ -12,6 +12,17 @@ export interface RegisterPayload {
   password: string;
   fullName: string;
   phone?: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface ChangePasswordResponse {
+  message?: string;
+  accessToken?: string;
+  user?: User;
 }
 
 export interface AuthLoginResponse {

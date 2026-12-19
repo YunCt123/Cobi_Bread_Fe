@@ -18,6 +18,8 @@ export interface User {
   phone?: string | null;
   role: Role;
   isActive?: boolean;
+  mustChangePassword?: boolean;
+  tempPasswordExpiresAt?: string | null;
   branchId?: string | null;
   addresses?: UserAddress[] | null;
   branch?: {
