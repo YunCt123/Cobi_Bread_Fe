@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { OrderItem, Product, StorageType } from '@/types';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { resolveCartItemPricing } from '@/utils/b2bPricing';
 
 export interface CartItem {
   productId: string;
@@ -9,6 +10,8 @@ export interface CartItem {
   nameEn?: string | null;
   slug: string;
   price: number;
+  retailPrice?: number;
+  wholesalePrice?: number | null;
   image: string;
   storageType: StorageType;
   netWeightG?: number;
@@ -30,7 +33,7 @@ interface CartState {
   toggleCart: () => void;
   setHydrated: (hydrated: boolean) => void;
   getTotalItems: () => number;
-  getTotalPrice: () => number;
+  getTotalPrice: (userRole?: string | null) => number;
   hasMixedStorage: () => boolean;
 }
 
@@ -50,13 +53,45 @@ function sanitizeNonNegativePrice(val: unknown): number {
   return Number.isFinite(num) && num >= 0 ? num : 0;
 }
 
+function sanitizeOptionalPrice(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function extractProductPriceFields(product: Partial<Product>): {
+  basePrice: number;
+  retailPrice: number;
+  wholesalePrice: number | null;
+} {
+  const basePrice = sanitizeNonNegativePrice(product.price);
+  const explicitRetail = sanitizeOptionalPrice(product.retailPrice);
+  const retailPrice =
+    explicitRetail !== null && explicitRetail > 0 ? explicitRetail : basePrice;
+
+  const wholesalePrice =
+    sanitizeOptionalPrice(product.effectiveWholesalePrice) ??
+    sanitizeOptionalPrice(product.b2bPrice) ??
+    sanitizeOptionalPrice(product.wholesalePrice) ??
+    (explicitRetail !== null && basePrice < explicitRetail ? basePrice : null);
+
+  return {
+    basePrice,
+    retailPrice,
+    wholesalePrice,
+  };
+}
+
 function toCartItem(product: Product, quantity: number): CartItem {
+  const { basePrice, retailPrice, wholesalePrice } = extractProductPriceFields(product);
   return {
     productId: product.id,
     name: product.name,
     nameEn: product.nameEn ?? null,
     slug: product.slug,
-    price: sanitizeNonNegativePrice(product.price),
+    price: basePrice,
+    retailPrice,
+    wholesalePrice,
     image: product.images?.[0] || BRAND_ASSETS.heroImage,
     storageType: product.storageType,
     netWeightG: product.netWeightG,
@@ -80,6 +115,13 @@ function normalizeStoredItem(raw: unknown): CartItem | null {
   const storageType: StorageType =
     storageRaw === 'FROZEN' || storageRaw === 'AMBIENT' ? storageRaw : 'FRESH';
 
+  const basePrice = sanitizeNonNegativePrice(obj.price ?? nestedProd?.price ?? 0);
+  const storedRetail = sanitizeOptionalPrice(obj.retailPrice ?? nestedProd?.retailPrice);
+  const storedWholesale =
+    sanitizeOptionalPrice(obj.wholesalePrice) ??
+    sanitizeOptionalPrice(nestedProd?.effectiveWholesalePrice) ??
+    sanitizeOptionalPrice(nestedProd?.wholesalePrice);
+
   return {
     productId,
     name: String(obj.name || nestedProd?.name || 'Cobi Bread'),
@@ -90,7 +132,9 @@ function normalizeStoredItem(raw: unknown): CartItem | null {
         ? nestedProd.nameEn
         : null,
     slug: String(obj.slug || nestedProd?.slug || ''),
-    price: sanitizeNonNegativePrice(obj.price ?? nestedProd?.price ?? 0),
+    price: basePrice,
+    retailPrice: storedRetail !== null && storedRetail > 0 ? storedRetail : basePrice,
+    wholesalePrice: storedWholesale,
     image: String(obj.image || nestedProd?.images?.[0] || BRAND_ASSETS.heroImage),
     storageType,
     netWeightG:
@@ -123,8 +167,11 @@ export const useCartStore = create<CartState>()(
           if (existingIndex > -1) {
             const newItems = [...state.items];
             const prev = newItems[existingIndex];
+            const fresh = toCartItem(product, prev.quantity + safeQty);
             newItems[existingIndex] = {
-              ...toCartItem(product, prev.quantity + safeQty),
+              ...fresh,
+              wholesalePrice: fresh.wholesalePrice ?? prev.wholesalePrice ?? null,
+              retailPrice: fresh.retailPrice ?? prev.retailPrice ?? fresh.price,
             };
             return { items: newItems, isOpen: true };
           }
@@ -165,6 +212,11 @@ export const useCartStore = create<CartState>()(
               (item) => (item.productId || item.product?.id) === productId
             );
 
+            const retailVal = sanitizeNonNegativePrice(oi.product?.price ?? oi.unitPrice);
+            const snapUnitVal = sanitizeNonNegativePrice(oi.unitPrice ?? oi.product?.price);
+            const wholesaleVal =
+              snapUnitVal > 0 && snapUnitVal < retailVal ? snapUnitVal : null;
+
             if (existingIdx > -1) {
               const prev = nextItems[existingIdx];
               nextItems[existingIdx] = {
@@ -177,7 +229,9 @@ export const useCartStore = create<CartState>()(
                 name: oi.product?.name || 'Cobi Bread',
                 nameEn: oi.product?.nameEn ?? null,
                 slug: oi.product?.slug || productId,
-                price: sanitizeNonNegativePrice(oi.product?.price ?? oi.unitPrice),
+                price: retailVal,
+                retailPrice: retailVal,
+                wholesalePrice: wholesaleVal,
                 image: resolvedImg,
                 storageType,
                 quantity: qty,
@@ -204,11 +258,12 @@ export const useCartStore = create<CartState>()(
 
       updateQuantity: (productId: string, quantity: number) => {
         const safeQty = Math.floor(Number(quantity));
-        if (!Number.isFinite(safeQty) || safeQty <= 0) {
+        if (!Number.isFinite(safeQty)) return;
+
+        if (safeQty <= 0) {
           get().removeItem(productId);
           return;
         }
-
         set((state) => ({
           items: state.items.map((item) =>
             (item.productId || item.product?.id) === productId
@@ -218,10 +273,7 @@ export const useCartStore = create<CartState>()(
         }));
       },
 
-      clearCart: () => {
-        set({ items: [] });
-      },
-
+      clearCart: () => set({ items: [] }),
       openCart: () => set({ isOpen: true }),
       closeCart: () => set({ isOpen: false }),
       toggleCart: () => set((state) => ({ isOpen: !state.isOpen })),
@@ -231,12 +283,11 @@ export const useCartStore = create<CartState>()(
         return get().items.reduce((sum, item) => sum + sanitizePositiveInt(item.quantity, 0), 0);
       },
 
-      getTotalPrice: () => {
-        return get().items.reduce(
-          (sum, item) =>
-            sum + sanitizeNonNegativePrice(item.price) * sanitizePositiveInt(item.quantity, 0),
-          0
-        );
+      getTotalPrice: (userRole?: string | null) => {
+        return get().items.reduce((sum, item) => {
+          const pricing = resolveCartItemPricing(item, userRole);
+          return sum + pricing.displayPrice * sanitizePositiveInt(item.quantity, 0);
+        }, 0);
       },
 
       hasMixedStorage: () => {
@@ -258,6 +309,8 @@ export const useCartStore = create<CartState>()(
           nameEn: item.nameEn,
           slug: item.slug,
           price: item.price,
+          retailPrice: item.retailPrice,
+          wholesalePrice: item.wholesalePrice,
           image: item.image,
           storageType: item.storageType,
           netWeightG: item.netWeightG,

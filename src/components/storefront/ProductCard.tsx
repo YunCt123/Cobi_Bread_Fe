@@ -15,9 +15,12 @@ import {
 } from 'lucide-react';
 import { Product, StorageType } from '@/types';
 import { useCartStore } from '@/stores/cart.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { useMounted } from '@/hooks/useMounted';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { formatCurrencyVND } from '@/utils/format';
 import { canAddProductToCart } from '@/utils/stock';
+import { resolveProductPricing } from '@/utils/b2bPricing';
 import {
   useTranslation,
   Locale,
@@ -74,8 +77,11 @@ export default function ProductCard({
   availableQty,
   branchName,
 }: ProductCardProps) {
+  const mounted = useMounted();
+  const { user } = useAuthStore();
   const { items, addItem } = useCartStore();
   const { t, locale } = useTranslation();
+  const pricing = resolveProductPricing(product, mounted ? user?.role : null);
 
   const storageInfo = getStorageBadge(product.storageType, locale);
 
@@ -221,13 +227,33 @@ export default function ProductCard({
 
         {/* Price & Add to Cart Button */}
         <div className="pt-3.5 border-t border-stone-100 flex items-center justify-between gap-3">
-          <div>
-            <span className="block text-[10px] uppercase tracking-wider text-stone-500 font-semibold">
-              {t.productCard.priceLabel}
-            </span>
-            <span className="text-base sm:text-lg font-black text-[#F37021] tracking-tight">
-              {formatCurrencyVND(product.price, locale)}
-            </span>
+          <div className="min-w-0">
+            {pricing.isWholesale ? (
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                    {t.b2bRevenue.wholesaleBadge}
+                  </span>
+                  {pricing.showRetailStrikethrough && (
+                    <span className="text-[11px] font-semibold text-stone-400 line-through tabular-nums">
+                      {formatCurrencyVND(pricing.retailPrice, locale)}
+                    </span>
+                  )}
+                </div>
+                <span className="block text-base sm:text-lg font-black text-[#F37021] tracking-tight tabular-nums">
+                  {formatCurrencyVND(pricing.displayPrice, locale)}
+                </span>
+              </div>
+            ) : (
+              <>
+                <span className="block text-[10px] uppercase tracking-wider text-stone-500 font-semibold">
+                  {t.productCard.priceLabel}
+                </span>
+                <span className="text-base sm:text-lg font-black text-[#F37021] tracking-tight tabular-nums">
+                  {formatCurrencyVND(pricing.displayPrice, locale)}
+                </span>
+              </>
+            )}
           </div>
 
           <button

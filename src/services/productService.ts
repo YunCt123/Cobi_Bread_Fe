@@ -121,6 +121,23 @@ export const productService = {
     }
     return data;
   },
+  getAdminAll: async (params?: QueryProductParams): Promise<ProductsResponse> => {
+    const { data } = await api.get<ProductsResponse | Product[]>(API_ENDPOINTS.PRODUCTS.ADMIN, {
+      params,
+    });
+    if (Array.isArray(data)) {
+      return {
+        data,
+        meta: {
+          total: data.length,
+          page: params?.page || 1,
+          limit: params?.limit || data.length || 12,
+          totalPages: 1,
+        },
+      };
+    }
+    return data;
+  },
   getProducts: async (params?: QueryProductParams): Promise<ProductsResponse> => {
     return productService.getAll(params);
   },

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { categoriesApi, productsApi } from '@/services';
 import { Category, Product } from '@/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { useMounted } from '@/hooks/useMounted';
 import ProductCard from '@/components/storefront/ProductCard';
 import VideoModal from '@/components/common/VideoModal';
 import {
@@ -35,6 +37,9 @@ type FilterTab = 'ALL' | 'CROISSANT' | 'FROZEN' | 'SWEET' | 'SAVORY';
 
 export default function HomePage() {
   const { t, locale } = useTranslation();
+  const mounted = useMounted();
+  const { user } = useAuthStore();
+  const pricingScope = mounted && user?.role === 'B2B' ? 'B2B' : 'RETAIL';
 
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
   const [isVideoOpen, setIsVideoOpen] = useState(false);
@@ -48,9 +53,9 @@ export default function HomePage() {
     queryFn: () => categoriesApi.getAll(locale),
   });
 
-  // Fetch featured products with ?lang=
+  // Fetch featured products with ?lang= (scoped by B2B/RETAIL pricing cache)
   const { data: productsRes, isLoading: isLoadingProducts } = useQuery({
-    queryKey: ['home-products', locale],
+    queryKey: ['home-products', locale, pricingScope],
     queryFn: () => productsApi.getAll({ limit: 40, lang: locale }),
   });
 

@@ -51,6 +51,10 @@ export interface Product {
     displayOrder?: number;
   };
   price: number;
+  retailPrice?: number | null;
+  wholesalePrice?: number | null;
+  effectiveWholesalePrice?: number | null;
+  b2bPrice?: number | null;
   quantity?: number;
   netWeightG: number;
   storageType: StorageType;
@@ -82,6 +86,7 @@ export interface QueryProductParams {
   page?: number;
   limit?: number;
   lang?: string;
+  includeInactive?: boolean;
 }
 
 export type ProductsFilterParams = QueryProductParams;
@@ -93,6 +98,7 @@ export interface CreateProductInput {
   slug?: string;
   categoryId: string;
   price: number;
+  wholesalePrice?: number | null;
   quantity?: number;
   netWeightG: number;
   storageType: StorageType;

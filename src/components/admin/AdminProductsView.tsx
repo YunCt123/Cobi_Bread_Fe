@@ -62,7 +62,7 @@ export function AdminProductsView() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isHydrated } = useAuthStore();
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [searchInput, setSearchInput] = useState('');
@@ -83,6 +83,7 @@ export function AdminProductsView() {
     nameEn: '',
     categoryId: '',
     price: 30000,
+    wholesalePrice: '' as string | number,
     quantity: 100,
     netWeightG: 75,
     storageType: 'FRESH' as StorageType,
@@ -135,7 +136,7 @@ export function AdminProductsView() {
       pageSize,
     ],
     queryFn: () =>
-      productsApi.getAll({
+      productsApi.getAdminAll({
         categorySlug:
           selectedCategory && selectedCategory !== 'ALL' ? selectedCategory : undefined,
         storageType: selectedStorage || undefined,
@@ -387,6 +388,7 @@ export function AdminProductsView() {
       nameEn: '',
       categoryId: categories[0]?.id || '',
       price: 30000,
+      wholesalePrice: '',
       quantity: 100,
       netWeightG: 75,
       storageType: 'FRESH',
@@ -415,6 +417,10 @@ export function AdminProductsView() {
       nameEn: p.nameEn || '',
       categoryId: p.categoryId,
       price: p.price,
+      wholesalePrice:
+        typeof p.wholesalePrice === 'number' && Number.isFinite(p.wholesalePrice)
+          ? p.wholesalePrice
+          : '',
       quantity: p.quantity ?? 100,
       netWeightG: p.netWeightG,
       storageType: p.storageType,
@@ -448,6 +454,12 @@ export function AdminProductsView() {
       nameEn: formData.nameEn.trim() || undefined,
       categoryId: formData.categoryId,
       price: Number(formData.price),
+      wholesalePrice:
+        formData.wholesalePrice === '' ||
+        formData.wholesalePrice === null ||
+        formData.wholesalePrice === undefined
+          ? null
+          : Number(formData.wholesalePrice),
       quantity: Number(formData.quantity),
       netWeightG: Number(formData.netWeightG),
       storageType: formData.storageType,
@@ -523,10 +535,22 @@ export function AdminProductsView() {
     },
     {
       key: 'price',
-      header: locale === 'en' ? 'Price' : 'Giá Bán',
+      header: locale === 'en' ? 'Price (Retail / B2B)' : 'Giá Bán / Giá Sỉ',
       headerClassName: 'text-right px-4 py-3.5',
-      className: 'px-4 py-3.5 text-right font-black text-[#F37021] tabular-nums whitespace-nowrap',
-      render: (p) => formatVND(p.price),
+      className: 'px-4 py-3.5 text-right tabular-nums whitespace-nowrap',
+      render: (p) => {
+        const b2bVal = p.effectiveWholesalePrice ?? p.wholesalePrice;
+        return (
+          <div>
+            <span className="font-black text-[#F37021] block">{formatVND(p.price)}</span>
+            {typeof b2bVal === 'number' && b2bVal >= 0 && (
+              <span className="text-[11px] font-bold text-indigo-700 block">
+                {t.b2bRevenue.wholesaleBadge}: {formatVND(b2bVal)}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'quantity',
@@ -1002,25 +1026,50 @@ export function AdminProductsView() {
             </div>
           </div>
 
-          {/* Row 5: B2B Checkbox */}
-          <div className="p-3 rounded-xl bg-[#F8F7F4] border border-black/5 flex items-center gap-3">
-            <input
-              type="checkbox"
-              id="isB2b"
-              checked={formData.isB2b}
-              onChange={(e) => setFormData({ ...formData, isB2b: e.target.checked })}
-              className="w-4 h-4 rounded text-[#F37021]"
-            />
-            <label htmlFor="isB2b" className="cursor-pointer">
-              <strong className="text-[#231812] block text-xs">
-                {locale === 'en' ? 'B2B Wholesale Product' : 'Sản phẩm phân phối sỉ B2B'}
-              </strong>
-              <span className="text-[11px] text-stone-500">
-                {locale === 'en'
-                  ? 'Mark if this item is supplied for cafes, hotels, and restaurant chains.'
-                  : 'Đánh dấu nếu sản phẩm dùng cho kênh nhà hàng, khách sạn, chuỗi cà phê.'}
+          {/* Row 5: B2B Checkbox + Optional Wholesale Price */}
+          <div className="p-3.5 rounded-xl bg-[#F8F7F4] border border-black/5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="isB2b"
+                checked={formData.isB2b}
+                onChange={(e) => setFormData({ ...formData, isB2b: e.target.checked })}
+                className="w-4 h-4 rounded text-[#F37021]"
+              />
+              <label htmlFor="isB2b" className="cursor-pointer">
+                <strong className="text-[#231812] block text-xs">
+                  {locale === 'en' ? 'B2B Wholesale Product' : 'Sản phẩm phân phối sỉ B2B'}
+                </strong>
+                <span className="text-[11px] text-stone-500">
+                  {locale === 'en'
+                    ? 'Mark if this item is supplied for cafes, hotels, and restaurant chains.'
+                    : 'Đánh dấu nếu sản phẩm dùng cho kênh nhà hàng, khách sạn, chuỗi cà phê.'}
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-indigo-900 uppercase mb-1 truncate">
+                {t.b2bRevenue.adminWholesalePriceField}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={formData.wholesalePrice}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    wholesalePrice: e.target.value === '' ? '' : Number(e.target.value),
+                  })
+                }
+                placeholder={locale === 'en' ? 'Auto -15% if blank' : 'Tự động -15% nếu để trống'}
+                className="h-9 w-full px-3 rounded-xl border border-indigo-200 bg-white font-semibold text-xs focus:outline-none focus:border-indigo-600"
+              />
+              <span className="text-[10px] text-stone-500 block mt-0.5">
+                {t.b2bRevenue.adminWholesalePriceHint}
               </span>
-            </label>
+            </div>
           </div>
 
           {/* Row 6: Multi-media Uploader (Photos & Videos via POST /uploads/media + Manual URL) */}

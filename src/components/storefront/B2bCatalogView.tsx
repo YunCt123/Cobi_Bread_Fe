@@ -24,7 +24,10 @@ import { getStorageBadge } from '@/components/storefront/ProductCard';
 import { EmptyState, ProductGridSkeleton } from '@/components/common';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { useB2bQuoteStore } from '@/stores/b2bQuote.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { useCartStore } from '@/stores/cart.store';
 import { useMounted } from '@/hooks/useMounted';
+import { resolveProductPricing } from '@/utils/b2bPricing';
 import {
   getLocalizedCategoryName,
   getLocalizedProductName,
@@ -56,6 +59,9 @@ export function B2bCatalogView() {
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
   const mounted = useMounted();
+  const { user } = useAuthStore();
+  const { addItem: addToCart } = useCartStore();
+  const pricingScope = mounted && user?.role === 'B2B' ? 'B2B' : 'RETAIL';
   const { items: quoteItems, toggleItem, clearItems } = useB2bQuoteStore();
   const [manualCategoryId, setManualCategoryId] = useState<string | null>(null);
 
@@ -74,7 +80,7 @@ export function B2bCatalogView() {
   });
 
   const { data: productData, isLoading: isLoadingProducts } = useQuery({
-    queryKey: ['b2b-catalog-products', locale],
+    queryKey: ['b2b-catalog-products', locale, pricingScope],
     queryFn: () => productsApi.getAll({ limit: 100, lang: locale }),
   });
 
@@ -307,6 +313,10 @@ export function B2bCatalogView() {
                 const imageSrc =
                   product.images?.[0] || BRAND_ASSETS.heroImage;
                 const isSelectedInQuote = selectedProductIds.has(product.id);
+                const pricing = resolveProductPricing(
+                  product,
+                  mounted ? user?.role : null
+                );
 
                 return (
                   <article
@@ -371,15 +381,39 @@ export function B2bCatalogView() {
 
                       <div className="pt-3 border-t border-[#F4ECE3] space-y-3">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-base font-black text-[#231812] tabular-nums">
-                            {formatVND(product.price, locale)}
-                          </span>
-                          <span className="text-[11px] font-mono text-stone-400">
+                          <div className="space-y-0.5 min-w-0">
+                            {pricing.isWholesale && (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                                  {t.b2bRevenue.wholesaleBadge}
+                                </span>
+                                {pricing.showRetailStrikethrough && (
+                                  <span className="text-[11px] font-semibold text-stone-400 line-through tabular-nums">
+                                    {formatVND(pricing.retailPrice, locale)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <span className="block text-base font-black text-[#231812] tabular-nums">
+                              {formatVND(pricing.displayPrice, locale)}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono text-stone-400 shrink-0">
                             {product.sku}
                           </span>
                         </div>
 
                         <div className="flex items-center gap-2">
+                          {mounted && user?.role === 'B2B' && (
+                            <button
+                              type="button"
+                              onClick={() => addToCart(product, 1)}
+                              className="inline-flex items-center justify-center gap-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.productCard.addCart}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => toggleItem(product)}

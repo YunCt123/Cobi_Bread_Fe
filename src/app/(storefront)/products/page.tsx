@@ -21,6 +21,7 @@ import {
 import { categoriesApi, inventoryApi, productsApi } from '@/services';
 import { Category, Product, StorageType } from '@/types';
 import { useBranchStore } from '@/stores/branch.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { useMounted } from '@/hooks/useMounted';
 import { resolveProductStockFromSnapshot } from '@/utils/stock';
 import { getLocalizedRegionLabel } from '@/utils/location';
@@ -40,6 +41,8 @@ function ProductsContent() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const mounted = useMounted();
+  const { user } = useAuthStore();
+  const pricingScope = mounted && user?.role === 'B2B' ? 'B2B' : 'RETAIL';
   const { selectedBranch, openLocationModal } = useBranchStore();
   const { t, locale } = useTranslation();
 
@@ -67,11 +70,12 @@ function ProductsContent() {
     queryFn: () => categoriesApi.getAll(locale),
   });
 
-  // Fetch Products based on query + ?lang=
+  // Fetch Products based on query + ?lang= (scoped by B2B/RETAIL pricing cache)
   const { data: productData, isLoading } = useQuery({
     queryKey: [
       'products',
       locale,
+      pricingScope,
       categorySlugParam,
       storageTypeParam,
       isB2bParam,
