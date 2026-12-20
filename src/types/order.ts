@@ -1,4 +1,7 @@
 import type { StorageType } from './product';
+import type { VietQrRawPayload } from './payment';
+
+export type OrderSource = 'RETAIL' | 'POS' | 'B2B';
 
 export type OrderStatus =
   | 'PENDING'
@@ -9,7 +12,7 @@ export type OrderStatus =
   | 'DELIVERED'
   | 'CANCELLED';
 
-export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER';
+export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER' | 'VIETQR';
 
 export type PaymentMethod = ActivePaymentMethod | 'CASH' | 'VNPAY' | 'MOMO';
 
@@ -56,6 +59,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderCode: string;
+  source?: OrderSource;
   userId: string | null;
   staffId?: string | null;
   staffName?: string | null;
@@ -67,7 +71,10 @@ export interface Order {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   paidAt?: string | null;
+  paymentExpiresAt?: string | null;
+  isExpired?: boolean;
   paymentReference?: string | null;
+  vietQr?: VietQrRawPayload | null;
   deliveryType: DeliveryType;
   subtotal?: number;
   totalItems?: number;
@@ -119,7 +126,11 @@ export interface OrderPaymentInfo {
   orderStatus: OrderStatus;
   totalAmount: number;
   paidAt?: string | null;
+  paymentExpiresAt?: string | null;
+  isExpired?: boolean;
   paymentReference?: string | null;
+  confirmedById?: string | null;
+  vietQr?: VietQrRawPayload | null;
   updatedAt?: string;
 }
 
@@ -143,6 +154,7 @@ export interface OrderPackingSlip {
   orderId?: string;
   id?: string;
   orderCode: string;
+  source?: OrderSource;
   status?: OrderStatus;
   paymentMethod?: PaymentMethod;
   paymentStatus?: PaymentStatus;

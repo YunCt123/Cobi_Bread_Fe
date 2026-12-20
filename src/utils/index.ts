@@ -9,3 +9,6 @@ export * from './orderBreakdown';
 export * from './roleRouting';
 export * from './posCart';
 export * from './posPermissions';
+export * from './vietQr';
+export * from './b2bPricing';
+export * from './dashboardScope';
