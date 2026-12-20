@@ -1,4 +1,23 @@
+import type { DeliveryType, OrderSource, OrderStatus, PaymentMethod, PaymentStatus } from './order';
 import type { StorageType } from './product';
+
+export type AnalyticsRevenueSource = 'all' | 'retail' | 'pos' | 'b2b';
+
+export interface SourceBreakdownMetric {
+  revenue: number;
+  paidRevenue: number;
+  orders: number;
+  completedOrders: number;
+}
+
+export interface PeriodComparisonMetric {
+  currentRevenue: number;
+  previousRevenue: number;
+  revenueGrowthPct: number;
+  currentOrders: number;
+  previousOrders: number;
+  ordersGrowthPct: number;
+}
 
 export interface OrderStatusBreakdownItem {
   status: string;
@@ -19,6 +38,12 @@ export interface RevenueSeriesPoint {
   paidRevenue?: number;
   orders: number;
   completedOrders?: number;
+  retailRevenue?: number;
+  posRevenue?: number;
+  b2bRevenue?: number;
+  retailOrders?: number;
+  posOrders?: number;
+  b2bOrders?: number;
 }
 
 export interface TopProductMetric {
@@ -33,9 +58,62 @@ export interface TopProductMetric {
   image?: string;
 }
 
+export interface DashboardRecentOrderItem {
+  id: string;
+  orderCode: string;
+  source: OrderSource;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  deliveryType: DeliveryType;
+  totalAmount: number;
+  branchId?: string | null;
+  branchName?: string | null;
+  customerName?: string | null;
+  createdAt: string;
+}
+
+export interface DashboardAlertBatchItem {
+  id: string;
+  batchCode: string;
+  quantity: number;
+  expiresAt: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  productId?: string | null;
+  productName?: string | null;
+  productNameEn?: string | null;
+  sku?: string | null;
+}
+
+export interface DashboardLowStockProductItem {
+  productId: string;
+  sku?: string;
+  name: string;
+  nameEn?: string | null;
+  availableQty: number;
+  branchId?: string | null;
+  branchName?: string | null;
+}
+
+export interface DashboardInventoryAlerts {
+  expiringSoonBatches: DashboardAlertBatchItem[];
+  expiredBatches: DashboardAlertBatchItem[];
+  lowStockProducts?: DashboardLowStockProductItem[];
+}
+
 export interface AdminOverviewAnalytics {
   days: number;
+  range?: string;
+  branchId?: string;
+  branchName?: string | null;
+  branchNameEn?: string | null;
+  sourceFilter?: AnalyticsRevenueSource;
+  visitsScope?: string;
+  revenueCriteria?: string;
   topProductsCriteria?: string;
+  sourceBreakdown?: Record<AnalyticsRevenueSource, SourceBreakdownMetric>;
+  periodComparison?: PeriodComparisonMetric;
   kpis: {
     totalRevenue: number;
     revenueGrowth: number;
@@ -47,6 +125,7 @@ export interface AdminOverviewAnalytics {
     conversionRate: number;
     expiringBatchesCount: number;
     expiredBatchesCount: number;
+    pendingOrdersCount?: number;
     completedOrdersCount?: number;
     paidOrdersCount?: number;
     cancelledOrdersCount?: number;
@@ -86,13 +165,18 @@ export interface AdminOverviewAnalytics {
     orders: number;
   }>;
   topProducts: TopProductMetric[];
+  recentOrders?: DashboardRecentOrderItem[];
+  inventoryAlerts?: DashboardInventoryAlerts;
 }
 
 export interface BranchOverviewAnalytics {
   days: number;
   branchId?: string;
   branchName?: string;
+  sourceFilter?: AnalyticsRevenueSource;
+  revenueCriteria?: string;
   topProductsCriteria?: string;
+  sourceBreakdown?: Record<AnalyticsRevenueSource, SourceBreakdownMetric>;
   kpis: {
     todayRevenue: number;
     periodRevenue: number;

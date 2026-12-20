@@ -63,3 +63,7 @@ requireFn(path.join(srcDir, '__tests__', 'scroll-lock-and-pagination.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'order-shipping-fee.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'staff-b2b-roles.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'pos-staff-and-b2b-completed.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'vietqr-payments.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'b2b-revenue-and-source.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'branch-dashboard-filter.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'ai-chatbot.test.ts'));

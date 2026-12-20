@@ -8,3 +8,5 @@ export * from './user';
 export * from './analytics';
 export * from './b2b';
 export * from './staff';
+export * from './payment';
+export * from './ai';

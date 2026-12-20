@@ -17,6 +17,7 @@ export const API_ENDPOINTS = {
   },
   PRODUCTS: {
     BASE: '/products',
+    ADMIN: '/products/admin',
     BY_SLUG: (slug: string) => `/products/${slug}`,
     BY_ID: (id: string) => `/products/${id}`,
     BRANCH_AVAILABILITY: (id: string) => `/products/${id}/branch-availability`,
@@ -39,6 +40,15 @@ export const API_ENDPOINTS = {
     PAYMENT_INFO: (id: string) => `/orders/${id}/payment-info`,
   },
   PAYMENTS: {
+    BANKS: '/payments/banks',
+    QR_AVAILABILITY: '/payments/qr-availability',
+    BRANCH_QR_AVAILABILITY: (branchId: string) =>
+      `/payments/branches/${branchId}/qr-availability`,
+    TRACK: '/payments/track',
+    BRANCH_CONFIGS: '/payments/branch-configs',
+    BRANCH_CONFIG_BY_ID: (branchId: string) => `/payments/branch-configs/${branchId}`,
+    PENDING_TRANSFERS: '/payments/pending-transfers',
+    CONFIRM_ORDER: (orderId: string) => `/payments/orders/${orderId}/confirm`,
     VNPAY_VERIFY_RETURN: '/payments/vnpay/verify-return',
   },
   USERS: {
@@ -50,6 +60,9 @@ export const API_ENDPOINTS = {
   },
   UPLOADS: {
     MEDIA: '/uploads/media',
+  },
+  AI: {
+    CHAT: '/ai/chat',
   },
   B2B_RFQ: {
     BASE: '/b2b-rfq',

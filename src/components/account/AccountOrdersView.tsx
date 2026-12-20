@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   ArrowRight,
+  Briefcase,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -14,6 +15,7 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
+  QrCode,
   RefreshCw,
   RotateCcw,
   ShoppingBag,
@@ -34,10 +36,13 @@ import {
   formatOrderShippingFee,
   getOrderMoneyBreakdown,
 } from '@/utils/orderBreakdown';
+import { resolveOrderSource } from '@/utils/b2bPricing';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { PortalModal } from '@/components/common/PortalModal';
 import { EmptyState } from '@/components/common/EmptyState';
 import { OrderListSkeleton } from '@/components/common/Skeletons';
+import { VietQrPaymentPanel } from '@/components/storefront/VietQrPaymentPanel';
 import { OrderTrackingStepper } from './OrderTrackingStepper';
 import {
   useTranslation,
@@ -67,6 +72,7 @@ export function AccountOrdersView() {
   >('ALL');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+  const [vietQrModalOrder, setVietQrModalOrder] = useState<Order | null>(null);
 
   const payVnpayMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.createVnpayPayment(orderId),
@@ -259,6 +265,12 @@ export function AccountOrdersView() {
                         <Copy className="w-3.5 h-3.5" />
                       </button>
                     </span>
+                    {resolveOrderSource(order) === 'B2B' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-extrabold">
+                        <Briefcase className="w-3 h-3" />
+                        <span>{t.b2bRevenue.b2bOrderBadge}</span>
+                      </span>
+                    )}
                     <span className="text-xs text-stone-500">
                       {formatDateTime(order.createdAt, locale)}
                     </span>
@@ -406,6 +418,20 @@ export function AccountOrdersView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {/* VietQR Open QR Modal button for unpaid VIETQR orders */}
+                    {order.paymentMethod === 'VIETQR' &&
+                      order.paymentStatus !== 'PAID' &&
+                      order.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => setVietQrModalOrder(order)}
+                          className="px-4 py-2 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>{t.vietQr.openQrModalBtn}</span>
+                        </button>
+                      )}
+
                     {/* VNPAY Pay Now button for unpaid BANK_TRANSFER orders */}
                     {order.paymentMethod === 'BANK_TRANSFER' &&
                       order.paymentStatus !== 'PAID' &&
@@ -469,6 +495,20 @@ export function AccountOrdersView() {
         }}
         onCancel={() => setConfirmCancelId(null)}
       />
+
+      {/* VietQR Modal for continuing payment from My Orders */}
+      <PortalModal
+        open={Boolean(vietQrModalOrder)}
+        onOpenChange={(open) => {
+          if (!open) setVietQrModalOrder(null);
+        }}
+        title={t.vietQr.panelTitle}
+        description={vietQrModalOrder?.orderCode}
+        icon={<QrCode className="w-4 h-4" />}
+        maxWidth="lg"
+      >
+        {vietQrModalOrder ? <VietQrPaymentPanel order={vietQrModalOrder} /> : null}
+      </PortalModal>
     </div>
   );
 }

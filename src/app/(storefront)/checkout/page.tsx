@@ -27,12 +27,15 @@ import {
   MapPin,
   Minus,
   Plus,
+  QrCode,
+  Briefcase,
 } from 'lucide-react';
 import { BankTransferVnpayPanel } from '@/components/storefront/BankTransferVnpayPanel';
+import { VietQrPaymentPanel } from '@/components/storefront/VietQrPaymentPanel';
 import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
-import { inventoryApi, ordersApi, userService } from '@/services';
+import { inventoryApi, ordersApi, paymentsApi, userService } from '@/services';
 import type { ActivePaymentMethod, DeliveryType, Order } from '@/types';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
@@ -47,6 +50,7 @@ import {
   resolveProductStockFromSnapshot,
   validateCartStockForBranch,
 } from '@/utils/stock';
+import { resolveCartItemPricing, resolveOrderSource } from '@/utils/b2bPricing';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { getLocalizedRegionLabel } from '@/utils/location';
@@ -81,10 +85,23 @@ export default function CheckoutPage() {
 
   const safeItems = useMemo(() => (mounted ? items : []), [mounted, items]);
   const activeBranch = mounted ? selectedBranch : null;
-  const subtotal = mounted ? getTotalPrice() : 0;
+  const activeUserRole = mounted ? user?.role : null;
+  const subtotal = mounted ? getTotalPrice(activeUserRole) : 0;
   const isMixed = mounted ? hasMixedStorage() : false;
   const shippingFee = deliveryType === 'PICKUP' ? 0 : 25000;
   const displayTotal = subtotal + shippingFee;
+
+  // Live VietQR payment availability for selected branch (never exposes sensitive bank account)
+  const { data: branchQrAvailability } = useQuery({
+    queryKey: ['branch-qr-availability', activeBranch?.id],
+    queryFn: () => paymentsApi.getBranchQrAvailability(activeBranch!.id),
+    enabled: Boolean(mounted && activeBranch?.id),
+    staleTime: 30_000,
+  });
+
+  const isVietQrEnabledForBranch = Boolean(branchQrAvailability?.vietQrEnabled);
+  const effectivePaymentMethod: ActivePaymentMethod =
+    paymentMethod === 'VIETQR' && !isVietQrEnabledForBranch ? 'COD' : paymentMethod;
 
   // Live stock availability snapshot for selected branch (reads availabilityMap[productId] + items fallback)
   const {
@@ -104,11 +121,14 @@ export default function CheckoutPage() {
       REALTIME_EVENTS.BRANCH_UPDATED,
     ],
     () => {
-      if (activeBranch?.id) {
-        queryClient.invalidateQueries({
-          queryKey: ['branch-availability-snapshot', activeBranch.id],
-        });
-      }
+        if (activeBranch?.id) {
+          queryClient.invalidateQueries({
+            queryKey: ['branch-availability-snapshot', activeBranch.id],
+          });
+          queryClient.invalidateQueries({
+            queryKey: ['branch-qr-availability', activeBranch.id],
+          });
+        }
       queryClient.invalidateQueries({ queryKey: ['branches'] });
     },
     { enabled: Boolean(mounted) }
@@ -227,7 +247,7 @@ export default function CheckoutPage() {
           productId: entry.productId,
           quantity: entry.quantity,
         })),
-        paymentMethod,
+        paymentMethod: effectivePaymentMethod,
         deliveryType,
         shippingAddress: {
           recipientName: values.recipientName.trim(),
@@ -369,9 +389,17 @@ export default function CheckoutPage() {
             <CheckCircle2 className="w-9 h-9" />
           </div>
           <div className="space-y-2">
-            <span className="inline-block px-3.5 py-1 rounded-full bg-orange-50 text-[#F37021] text-xs font-mono font-bold border border-orange-200">
-              {createdOrder.orderCode}
-            </span>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <span className="inline-block px-3.5 py-1 rounded-full bg-orange-50 text-[#F37021] text-xs font-mono font-bold border border-orange-200">
+                {createdOrder.orderCode}
+              </span>
+              {resolveOrderSource(createdOrder) === 'B2B' && (
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-extrabold">
+                  <Briefcase className="w-3.5 h-3.5" />
+                  <span>{t.b2bRevenue.b2bOrderBadge}</span>
+                </span>
+              )}
+            </div>
             <h1 className="font-display text-2xl font-bold text-[#231812]">
               {t.checkoutPage.successTitle}
             </h1>
@@ -450,6 +478,10 @@ export default function CheckoutPage() {
             <BankTransferVnpayPanel order={createdOrder} />
           )}
 
+          {createdOrder.paymentMethod === 'VIETQR' && (
+            <VietQrPaymentPanel order={createdOrder} />
+          )}
+
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <Link
               href="/account/orders"
@@ -520,7 +552,7 @@ export default function CheckoutPage() {
     },
   ];
 
-  // Standardized 2 Payment Methods ONLY: COD & BANK_TRANSFER
+  // Payment Methods: COD, VNPAY/BANK_TRANSFER, and dynamic Branch VietQR (shown only when branch enabled)
   const paymentOptions: {
     id: ActivePaymentMethod;
     title: string;
@@ -533,6 +565,16 @@ export default function CheckoutPage() {
       desc: t.checkoutFlow.codDesc,
       icon: <Wallet className="w-4 h-4" />,
     },
+    ...(isVietQrEnabledForBranch
+      ? [
+          {
+            id: 'VIETQR' as const,
+            title: t.vietQr.optionTitle,
+            desc: t.vietQr.optionDesc,
+            icon: <QrCode className="w-4 h-4" />,
+          },
+        ]
+      : []),
     {
       id: 'BANK_TRANSFER',
       title: t.checkoutFlow.bankTitle,
@@ -567,6 +609,17 @@ export default function CheckoutPage() {
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#231812]">
           {t.checkoutPage.title}
         </h1>
+
+        {/* B2B Partner Wholesale Banner */}
+        {mounted && user?.role === 'B2B' && (
+          <div className="bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3">
+            <Briefcase className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-indigo-950 space-y-0.5">
+              <strong className="block font-bold">{t.b2bRevenue.b2bCheckoutBannerTitle}</strong>
+              <p className="text-indigo-800">{t.b2bRevenue.b2bCheckoutBannerDesc}</p>
+            </div>
+          </div>
+        )}
 
         {/* Auth Reminder Alert */}
         {mounted && !isAuthenticated && (
@@ -891,9 +944,13 @@ export default function CheckoutPage() {
                 <label className="text-xs font-bold uppercase tracking-wider text-stone-500 block">
                   {t.checkoutPage.paymentMethodLabel}
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    paymentOptions.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                  }`}
+                >
                   {paymentOptions.map((pm) => {
-                    const isSelected = paymentMethod === pm.id;
+                    const isSelected = effectivePaymentMethod === pm.id;
                     return (
                       <button
                         key={pm.id}
@@ -923,8 +980,26 @@ export default function CheckoutPage() {
                   })}
                 </div>
 
+                {/* VietQR Dynamic Preparation Notice */}
+                {effectivePaymentMethod === 'VIETQR' && (
+                  <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-1.5 text-xs text-[#231812]">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <QrCode className="w-4 h-4 text-[#F37021]" />
+                      <span>
+                        {t.vietQr.optionTitle}
+                        {branchQrAvailability?.bankName || branchQrAvailability?.bankCode
+                          ? ` — ${branchQrAvailability.bankName || branchQrAvailability.bankCode}`
+                          : ''}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-stone-700 leading-relaxed">
+                      {t.vietQr.prepNotice}
+                    </p>
+                  </div>
+                )}
+
                 {/* Bank Transfer Preparation Box */}
-                {paymentMethod === 'BANK_TRANSFER' && (
+                {effectivePaymentMethod === 'BANK_TRANSFER' && (
                   <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs">
                     <p className="font-bold text-[#231812] flex items-center gap-1.5">
                       <Building2 className="w-4 h-4 text-[#F37021]" />
@@ -1011,6 +1086,7 @@ export default function CheckoutPage() {
                   );
                   const exceeds =
                     knownMax !== null && knownMax > 0 && item.quantity > knownMax;
+                  const itemPricing = resolveCartItemPricing(item, activeUserRole);
 
                   return (
                     <div
@@ -1050,9 +1126,16 @@ export default function CheckoutPage() {
                         </div>
 
                         <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          <span className="text-xs font-bold text-[#231812]">
-                            {formatVND(item.price * item.quantity, locale)}
-                          </span>
+                          <div className="text-right">
+                            <span className="text-xs font-bold text-[#231812] tabular-nums block">
+                              {formatVND(itemPricing.displayPrice * item.quantity, locale)}
+                            </span>
+                            {itemPricing.isWholesale && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-extrabold uppercase">
+                                {t.b2bRevenue.wholesaleBadge}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center border border-stone-200 rounded-lg bg-[#FAF7F2] overflow-hidden">
                             <button
                               type="button"

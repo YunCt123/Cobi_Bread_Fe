@@ -5,6 +5,7 @@ import type {
   Order,
   OrderPackingSlip,
   OrderPaymentInfo,
+  OrderSource,
   OrderStatus,
   VnpayCreatePaymentResponse,
   VnpayVerifyReturnResponse,
@@ -23,6 +24,7 @@ export interface OrdersMeta {
   limit: number;
   totalPages: number;
   statusCounts: Record<string, number>;
+  sourceCounts?: Record<'ALL' | OrderSource | string, number>;
   pendingOrders: Array<{ id: string; orderCode: string }>;
 }
 
@@ -50,6 +52,7 @@ export const orderService = {
   getAll: async (params?: {
     branchId?: string;
     staffId?: string;
+    source?: OrderSource;
     posOnly?: boolean;
     status?: OrderStatus;
     lang?: string;
@@ -69,6 +72,7 @@ export const orderService = {
   getAllPaged: async (params: {
     branchId?: string;
     staffId?: string;
+    source?: OrderSource;
     posOnly?: boolean;
     statusGroup?: string;
     search?: string;
@@ -117,9 +121,10 @@ export const orderService = {
     >(API_ENDPOINTS.ORDERS.PAY_VNPAY(id));
     return unwrap(data);
   },
-  getPaymentInfo: async (id: string): Promise<OrderPaymentInfo> => {
+  getPaymentInfo: async (id: string, includeQr?: boolean): Promise<OrderPaymentInfo> => {
     const { data } = await api.get<OrderPaymentInfo | { data?: OrderPaymentInfo }>(
-      API_ENDPOINTS.ORDERS.PAYMENT_INFO(id)
+      API_ENDPOINTS.ORDERS.PAYMENT_INFO(id),
+      { params: includeQr ? { includeQr: 'true' } : undefined }
     );
     return unwrap(data);
   },

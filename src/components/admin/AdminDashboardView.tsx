@@ -2,9 +2,9 @@
 
 import { formatNumber, formatCurrencyVND, formatPercent } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
@@ -42,10 +42,23 @@ import {
 import { PortalShell } from '@/components/layout/PortalShell';
 import { PortalPageHeader } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
-import { analyticsApi } from '@/services';
+import { analyticsApi, branchesApi } from '@/services';
+import type { AnalyticsRevenueSource, Branch } from '@/types';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  buildDashboardScopeQuery,
+  formatDashboardScopeLabel,
+  parseDashboardScope,
+} from '@/utils/dashboardScope';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
-import { useTranslation } from '@/i18n';
+import { useTranslation, getLocalizedBranchName } from '@/i18n';
 import {
   CATEGORY_DONUT_COLORS,
   ChartEmptyState,
@@ -62,8 +75,51 @@ export function AdminDashboardView() {
   const { user, isHydrated } = useAuthStore();
   const { t, locale } = useTranslation();
 
-  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const mounted = useMounted();
+
+  // Scope (branch + source + range) lives in the URL so F5 / shared links keep it.
+  const scope = parseDashboardScope(new URLSearchParams(searchParams.toString()));
+  const { days, source, branchId } = scope;
+
+  const updateScope = (patch: Partial<typeof scope>) => {
+    const next = { ...scope, ...patch };
+    const qs = buildDashboardScopeQuery(next);
+    try {
+      sessionStorage.setItem('cobi_admin_dashboard_scope', JSON.stringify(next));
+    } catch {
+      /* ignore storage errors */
+    }
+    router.replace(`${pathname}?${qs}`, { scroll: false });
+  };
+  const setDays = (d: 7 | 30 | 90) => updateScope({ days: d });
+  const setSource = (s: AnalyticsRevenueSource) => updateScope({ source: s });
+  const setBranchId = (id: string) => updateScope({ branchId: id });
+
+  // Restore last scope from this session when the URL has no explicit scope.
+  useEffect(() => {
+    if (!isHydrated || user?.role !== 'ADMIN') return;
+    if (
+      searchParams.has('branchId') ||
+      searchParams.has('source') ||
+      searchParams.has('range') ||
+      searchParams.has('days')
+    ) {
+      return;
+    }
+    try {
+      const raw = sessionStorage.getItem('cobi_admin_dashboard_scope');
+      if (!raw) return;
+      const restored = parseDashboardScope(new URLSearchParams(), JSON.parse(raw));
+      router.replace(`${pathname}?${buildDashboardScopeQuery(restored)}`, {
+        scroll: false,
+      });
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated, user?.role]);
 
   useRealtimeEvent(
     [
@@ -102,9 +158,17 @@ export function AdminDashboardView() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ['admin-overview-analytics', days],
-    queryFn: () => analyticsApi.getAdminOverview(days),
+    queryKey: ['admin-overview-analytics', days, source, branchId],
+    queryFn: () => analyticsApi.getAdminOverview({ days, source, branchId }),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
+    placeholderData: (prev) => prev,
+  });
+
+  const { data: branchList = [] } = useQuery<Branch[]>({
+    queryKey: ['branches', locale],
+    queryFn: () => branchesApi.getBranches(locale),
+    enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
+    staleTime: 5 * 60 * 1000,
   });
 
   if (!isHydrated || !user || user.role !== 'ADMIN') {
@@ -115,8 +179,52 @@ export function AdminDashboardView() {
     );
   }
 
+  const activeBranch = branchList.find((b) => b.id === branchId) ?? null;
+  const isScopeSwitching = isFetching && !isLoading;
+  const recentOrders = analytics?.recentOrders ?? [];
+  const alerts = analytics?.inventoryAlerts;
+  const rankedBranches = [...(analytics?.branchComparison ?? [])].sort(
+    (a, b) => b.revenue - a.revenue
+  );
   const kpis = analytics?.kpis;
+  const sourceBreakdown = analytics?.sourceBreakdown;
   const dailyRevenueSeries = analytics?.revenueSeries ?? analytics?.dailyRevenue ?? [];
+  const hasChannelSeries =
+    source === 'all' &&
+    dailyRevenueSeries.some(
+      (d) =>
+        d.retailRevenue !== undefined ||
+        d.posRevenue !== undefined ||
+        d.b2bRevenue !== undefined
+    );
+  const sourceFilterOptions: Array<{
+    id: AnalyticsRevenueSource;
+    label: string;
+    dotColor: string;
+  }> = [
+    {
+      id: 'all',
+      label: t.b2bRevenue.sourceAll,
+      dotColor: DASHBOARD_CHART_COLORS.espresso,
+    },
+    {
+      id: 'retail',
+      label: t.b2bRevenue.sourceRetail,
+      dotColor: DASHBOARD_CHART_COLORS.primary,
+    },
+    {
+      id: 'pos',
+      label: t.b2bRevenue.sourcePos,
+      dotColor: DASHBOARD_CHART_COLORS.teal,
+    },
+    {
+      id: 'b2b',
+      label: t.b2bRevenue.sourceB2b,
+      dotColor: DASHBOARD_CHART_COLORS.blue,
+    },
+  ];
+  const activeSourceLabel =
+    sourceFilterOptions.find((opt) => opt.id === source)?.label ?? t.b2bRevenue.sourceAll;
   const branchComparisonSeries = analytics?.branchComparison ?? [];
   const categoryRevenueSeries = (analytics?.categoryBreakdown ?? analytics?.categoryRevenue ?? []).filter(
     (c) => Number(c.revenue ?? 0) > 0 || Number(c.percentage ?? 0) > 0
@@ -196,6 +304,82 @@ export function AdminDashboardView() {
             </>
           }
         />
+
+        {/* Scope bar: branch selector + active scope badge */}
+        <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
+            <div className="w-full sm:w-72">
+              <Select value={branchId} onValueChange={setBranchId}>
+                <SelectTrigger
+                  aria-label={t.branchDashboard.branchSelectorLabel}
+                  className="h-10 bg-[#F8F7F4]"
+                >
+                  
+                  <SelectValue placeholder={t.branchDashboard.allBranches} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t.branchDashboard.allBranches}</SelectItem>
+                  {branchList.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {getLocalizedBranchName(b, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                {t.branchDashboard.scopeLabel}:
+              </span>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-extrabold text-[#9A3412] max-w-full truncate">
+                {formatDashboardScopeLabel({
+                  branchId,
+                  branchName: activeBranch
+                    ? getLocalizedBranchName(activeBranch, locale)
+                    : analytics?.branchName,
+                  source,
+                  allBranchesLabel: t.branchDashboard.allBranches,
+                  sourceLabels: {
+                    all: t.b2bRevenue.sourceAll,
+                    retail: t.b2bRevenue.sourceRetail,
+                    pos: t.b2bRevenue.sourcePos,
+                    b2b: t.b2bRevenue.sourceB2b,
+                  },
+                })}
+              </span>
+              {isScopeSwitching && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                  <RefreshCw className="w-3 h-3 animate-spin text-[#F37021]" />
+                  {t.branchDashboard.updating}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {branchId !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setBranchId('all')}
+                className="text-xs font-bold text-[#F37021] hover:underline cursor-pointer"
+              >
+                {t.branchDashboard.backToAllBranches}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}${pathname}?${buildDashboardScopeQuery(scope)}`;
+                navigator.clipboard?.writeText(url).then(
+                  () => toast.success(t.branchDashboard.shareLinkCopied),
+                  () => undefined
+                );
+              }}
+              className="h-9 px-3 rounded-xl border border-black/10 bg-white hover:bg-stone-50 text-xs font-bold text-[#231812] cursor-pointer"
+            >
+              {t.branchDashboard.shareLinkBtn}
+            </button>
+          </div>
+        </div>
 
         {/* Error State Banner */}
         {isError && !isLoading && (
@@ -327,7 +511,11 @@ export function AdminDashboardView() {
                   </span>
                 </div>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
-                  {locale === 'en' ? 'Storefront unique sessions' : 'Lượt khách ghé Storefront'}
+                  {branchId !== 'all'
+                    ? t.branchDashboard.visitsNote
+                    : locale === 'en'
+                    ? 'Storefront unique sessions'
+                    : 'Lượt khách ghé Storefront'}
                 </span>
               </div>
             </div>
@@ -370,32 +558,109 @@ export function AdminDashboardView() {
 
         {/* Row 1 of Charts: Area Chart (Daily Revenue) + Bar Chart (5 Branches Comparison) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Chart 1: Area Chart — Daily Revenue */}
+          {/* Chart 1: Area Chart — Daily Revenue with 4-Mode Source Filter */}
           <div className="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-[#231812]">
-                  {locale === 'en'
-                    ? `Daily Revenue Trend (${days} Days)`
-                    : `Biểu Đồ Doanh Thu Theo Ngày (${days} ngày)`}
-                </h2>
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                    {locale === 'en'
+                      ? `Daily Revenue Trend (${days} Days)`
+                      : `Biểu Đồ Doanh Thu Theo Ngày (${days} ngày)`}
+                  </h2>
+                  {isFetching && !isLoading && (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#F37021]" />
+                  )}
+                </div>
                 <p className="text-xs text-stone-500">
-                  {locale === 'en'
-                    ? 'Net bakery revenue across all 5 stores (VND)'
-                    : 'Tổng doanh thu bánh tươi & đông lạnh toàn hệ thống (VND)'}
+                  {source === 'all'
+                    ? t.b2bRevenue.chartAllChannelsNote
+                    : `${t.b2bRevenue.chartSingleChannelPrefix} ${activeSourceLabel}`}{' '}
+                  •{' '}
+                  <strong className="text-[#231812] tabular-nums">
+                    {formatCurrencyVND(kpis?.totalRevenue ?? 0)}
+                  </strong>
                 </p>
+              </div>
+
+              {/* Responsive 4-mode Revenue Source Filter: Tất cả / Khách lẻ / POS / B2B */}
+              <div
+                role="group"
+                aria-label={t.b2bRevenue.sourceFilterLabel}
+                className="inline-flex flex-wrap items-center gap-1 bg-[#F8F7F4] p-1 rounded-xl border border-black/5 self-start"
+              >
+                {sourceFilterOptions.map((opt) => {
+                  const isActive = source === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setSource(opt.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#231812] text-white shadow-2xs'
+                          : 'text-stone-600 hover:text-[#231812]'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: isActive ? '#F37021' : opt.dotColor,
+                        }}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="h-72 w-full">
+            {/* Source Breakdown Summary Strip (verifies All = Retail + POS + B2B) */}
+            {sourceBreakdown && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+                {sourceFilterOptions.map((opt) => {
+                  const metric = sourceBreakdown[opt.id];
+                  const isActive = source === opt.id;
+                  return (
+                    <button
+                      key={`summary-${opt.id}`}
+                      type="button"
+                      onClick={() => setSource(opt.id)}
+                      className={`text-left rounded-xl px-3 py-2 border transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-orange-50/70 border-[#F37021] ring-1 ring-[#F37021]/25'
+                          : 'bg-[#FAF7F2]/80 border-stone-200/80 hover:border-stone-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: opt.dotColor }}
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span className="block text-xs sm:text-sm font-black text-[#231812] tabular-nums mt-0.5 truncate">
+                        {formatCurrencyVND(metric?.revenue ?? 0)}
+                      </span>
+                      <span className="block text-[10px] text-stone-500 tabular-nums">
+                        {formatNumber(metric?.orders ?? 0)} {locale === 'en' ? 'orders' : 'đơn'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className={`h-72 w-full transition-opacity ${isFetching && !isLoading ? 'opacity-65' : ''}`}>
               {!mounted || isLoading ? (
                 <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
-              ) : dailyRevenueSeries.length === 0 ? (
+              ) : dailyRevenueSeries.length === 0 || (kpis?.totalRevenue ?? 0) === 0 ? (
                 <ChartEmptyState
                   message={
                     locale === 'en'
-                      ? 'No revenue data recorded for this period yet.'
-                      : 'Chưa có dữ liệu doanh thu trong khoảng thời gian này.'
+                      ? `No ${activeSourceLabel} revenue recorded for this period yet.`
+                      : `Chưa có dữ liệu doanh thu (${activeSourceLabel}) trong khoảng thời gian này.`
                   }
                 />
               ) : (
@@ -408,6 +673,14 @@ export function AdminDashboardView() {
                       <linearGradient id="cobiRevGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.32} />
                         <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="cobiPosGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.28} />
+                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="cobiB2bGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.28} />
+                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid
@@ -432,7 +705,13 @@ export function AdminDashboardView() {
                     <Tooltip
                       content={
                         <DashboardChartTooltip
-                          currencyKeys={['revenue', 'paidRevenue']}
+                          currencyKeys={[
+                            'revenue',
+                            'paidRevenue',
+                            'retailRevenue',
+                            'posRevenue',
+                            'b2bRevenue',
+                          ]}
                           unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
                         />
                       }
@@ -441,26 +720,67 @@ export function AdminDashboardView() {
                       iconType="circle"
                       wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
                     />
-                    <Area
-                      type="monotone"
-                      dataKey="revenue"
-                      name={locale === 'en' ? 'Total Revenue' : 'Tổng doanh thu'}
-                      stroke={DASHBOARD_CHART_COLORS.primary}
-                      strokeWidth={2.5}
-                      activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
-                      fillOpacity={1}
-                      fill="url(#cobiRevGrad)"
-                    />
-                    {dailyRevenueSeries.some((d) => d.paidRevenue !== undefined) && (
-                      <Area
-                        type="monotone"
-                        dataKey="paidRevenue"
-                        name={locale === 'en' ? 'Paid Revenue' : 'Doanh thu đã thanh toán'}
-                        stroke={DASHBOARD_CHART_COLORS.teal}
-                        strokeWidth={2}
-                        strokeDasharray="4 4"
-                        fillOpacity={0}
-                      />
+                    {hasChannelSeries ? (
+                      <>
+                        <Area
+                          type="monotone"
+                          stackId="channels"
+                          dataKey="retailRevenue"
+                          name={t.b2bRevenue.sourceRetail}
+                          stroke={DASHBOARD_CHART_COLORS.primary}
+                          strokeWidth={2}
+                          fill="url(#cobiRevGrad)"
+                        />
+                        <Area
+                          type="monotone"
+                          stackId="channels"
+                          dataKey="posRevenue"
+                          name={t.b2bRevenue.sourcePos}
+                          stroke={DASHBOARD_CHART_COLORS.teal}
+                          strokeWidth={2}
+                          fill="url(#cobiPosGrad)"
+                        />
+                        <Area
+                          type="monotone"
+                          stackId="channels"
+                          dataKey="b2bRevenue"
+                          name={t.b2bRevenue.sourceB2b}
+                          stroke={DASHBOARD_CHART_COLORS.blue}
+                          strokeWidth={2}
+                          fill="url(#cobiB2bGrad)"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Area
+                          type="monotone"
+                          dataKey="revenue"
+                          name={
+                            source === 'all'
+                              ? locale === 'en'
+                                ? 'Total Revenue'
+                                : 'Tổng doanh thu'
+                              : `${locale === 'en' ? 'Revenue' : 'Doanh thu'} (${activeSourceLabel})`
+                          }
+                          stroke={
+                            source === 'pos'
+                              ? DASHBOARD_CHART_COLORS.teal
+                              : source === 'b2b'
+                              ? DASHBOARD_CHART_COLORS.blue
+                              : DASHBOARD_CHART_COLORS.primary
+                          }
+                          strokeWidth={2.5}
+                          activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
+                          fillOpacity={1}
+                          fill={
+                            source === 'pos'
+                              ? 'url(#cobiPosGrad)'
+                              : source === 'b2b'
+                              ? 'url(#cobiB2bGrad)'
+                              : 'url(#cobiRevGrad)'
+                          }
+                        />
+                      </>
                     )}
                   </AreaChart>
                 </ResponsiveContainer>
@@ -545,6 +865,11 @@ export function AdminDashboardView() {
                       dataKey="revenue"
                       name={locale === 'en' ? 'Revenue' : 'Doanh thu'}
                       fill={DASHBOARD_CHART_COLORS.primary}
+                      cursor="pointer"
+                      onClick={(entry) => {
+                        const id = (entry as unknown as { branchId?: string })?.branchId;
+                        if (id && branchId === 'all') setBranchId(id);
+                      }}
                       radius={[0, 8, 8, 0]}
                       barSize={20}
                     />
@@ -772,6 +1097,158 @@ export function AdminDashboardView() {
                   </span>
                 ))}
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Branch ranking (all-branches view) */}
+        {branchId === 'all' && rankedBranches.length > 0 && (
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                {t.branchDashboard.branchRankingTitle}
+              </h2>
+              <p className="text-xs text-stone-500">{t.branchDashboard.branchRankingHint}</p>
+            </div>
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {rankedBranches.map((b, idx) => (
+                <li key={b.branchId}>
+                  <button
+                    type="button"
+                    onClick={() => setBranchId(b.branchId)}
+                    className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#FAF7F2] hover:bg-orange-50 border border-stone-200/70 hover:border-[#F37021] text-left transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-[#231812] text-white text-xs font-black flex items-center justify-center shrink-0">
+                        {idx + 1}
+                      </span>
+                      <span className="text-xs font-bold text-[#231812] truncate">
+                        {locale === 'en' && b.branchNameEn ? b.branchNameEn : b.branchName}
+                      </span>
+                    </span>
+                    <span className="text-right shrink-0">
+                      <span className="block text-xs font-black text-[#EA580C] tabular-nums">
+                        {formatCurrencyVND(b.revenue)}
+                      </span>
+                      <span className="block text-[10px] text-stone-500 tabular-nums">
+                        {formatNumber(b.orders)} {locale === 'en' ? 'orders' : 'đơn'}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Recent orders + inventory alerts (scoped) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
+            <div className="p-5 border-b border-stone-100 flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                {t.branchDashboard.recentOrdersTitle}
+              </h2>
+              <Link href="/admin/orders" className="text-xs font-bold text-[#F37021] hover:underline shrink-0">
+                {t.branchDashboard.viewAllOrders}
+              </Link>
+            </div>
+            {recentOrders.length === 0 ? (
+              <div className="p-8 text-center text-xs text-stone-500">
+                {t.branchDashboard.recentOrdersEmpty}
+              </div>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {recentOrders.map((o) => (
+                  <li key={o.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs font-bold text-[#F37021] truncate">{o.orderCode}</p>
+                      <p className="text-[11px] text-stone-500 truncate">
+                        {o.customerName || '—'} · {o.branchName || '—'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full bg-stone-100 text-[10px] font-bold text-stone-700">
+                        {o.source === 'B2B'
+                          ? t.b2bRevenue.sourceB2b
+                          : o.source === 'POS'
+                          ? t.b2bRevenue.sourcePos
+                          : t.b2bRevenue.sourceRetail}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-800">
+                        {t.ordersPage.statuses[o.status] ?? o.status}
+                      </span>
+                      <span className="text-xs font-black text-[#231812] tabular-nums">
+                        {formatCurrencyVND(o.totalAmount)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
+            <div className="p-5 border-b border-stone-100 flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                {t.branchDashboard.alertsTitle}
+              </h2>
+              <Link href="/admin/inventory" className="text-xs font-bold text-[#F37021] hover:underline shrink-0">
+                {locale === 'en' ? 'Inventory →' : 'Kho hàng →'}
+              </Link>
+            </div>
+            {!alerts ||
+            (alerts.expiringSoonBatches.length === 0 &&
+              alerts.expiredBatches.length === 0 &&
+              (alerts.lowStockProducts?.length ?? 0) === 0) ? (
+              <div className="p-8 text-center text-xs text-stone-500">
+                {t.branchDashboard.alertsEmpty}
+              </div>
+            ) : (
+              <ul className="divide-y divide-stone-100 max-h-80 overflow-y-auto">
+                {alerts.expiredBatches.map((b) => (
+                  <li key={`exp-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#231812] truncate">
+                        {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">
+                        {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-bold text-red-700 shrink-0">
+                      {t.branchDashboard.expired}
+                    </span>
+                  </li>
+                ))}
+                {alerts.expiringSoonBatches.map((b) => (
+                  <li key={`soon-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#231812] truncate">
+                        {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">
+                        {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 shrink-0">
+                      {t.branchDashboard.expiringSoon}
+                    </span>
+                  </li>
+                ))}
+                {(alerts.lowStockProducts ?? []).map((p) => (
+                  <li key={`low-${p.productId}-${p.branchId ?? ''}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#231812] truncate">
+                        {locale === 'en' && p.nameEn ? p.nameEn : p.name}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">{p.branchName || '—'}</p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] font-bold text-orange-800 shrink-0 tabular-nums">
+                      {t.branchDashboard.lowStock}: {formatNumber(p.availableQty)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>

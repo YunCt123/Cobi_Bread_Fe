@@ -17,6 +17,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { useCartStore } from '@/stores/cart.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { inventoryApi } from '@/services/inventoryService';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
@@ -25,6 +26,7 @@ import {
   clampQuantityToStock,
   resolveProductStockFromSnapshot,
 } from '@/utils/stock';
+import { resolveCartItemPricing } from '@/utils/b2bPricing';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
@@ -48,6 +50,7 @@ export default function CartDrawer() {
     hasMixedStorage,
   } = useCartStore();
   const { selectedBranch, openLocationModal } = useBranchStore();
+  const { user } = useAuthStore();
 
   const { t, locale } = useTranslation();
   const mounted = useMounted();
@@ -88,7 +91,7 @@ export default function CartDrawer() {
   if (!mounted || !isOpen) return null;
 
   const totalItems = getTotalItems();
-  const totalPrice = getTotalPrice();
+  const totalPrice = getTotalPrice(user?.role);
   const isMixed = hasMixedStorage();
   const snapshotHasData = Boolean(
     selectedBranch &&
@@ -254,6 +257,7 @@ export default function CartDrawer() {
               const isOut = Boolean(stockInfo && stockInfo.exists && stockInfo.availableQty <= 0);
               const exceedsMax =
                 knownMax !== null && knownMax > 0 && item.quantity > knownMax;
+              const itemPricing = resolveCartItemPricing(item, user?.role);
 
               return (
                 <div key={item.productId} className="pt-4 first:pt-0 space-y-2">
@@ -319,10 +323,17 @@ export default function CartDrawer() {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-xs font-bold text-[#F37021]">
-                          {formatVND(item.price * item.quantity, locale)}
-                        </span>
+                      <div className="flex items-center justify-between pt-1 gap-2">
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold text-[#F37021] tabular-nums">
+                            {formatVND(itemPricing.displayPrice * item.quantity, locale)}
+                          </span>
+                          {itemPricing.isWholesale && (
+                            <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-extrabold uppercase">
+                              {t.b2bRevenue.wholesaleBadge}
+                            </span>
+                          )}
+                        </div>
 
                         <div className="flex items-center border border-stone-200 rounded-lg bg-[#FAF7F2] overflow-hidden">
                           <button

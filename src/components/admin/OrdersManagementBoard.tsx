@@ -32,12 +32,17 @@ import {
   PackageCheck,
   Boxes,
   Mail,
+  Briefcase,
+  ShoppingBag,
 } from 'lucide-react';
 import { branchesApi, inventoryApi, ordersApi, staffApi, usersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
-import { Branch, Order, OrderPackingSlip, OrderStatus, User } from '@/types';
+import { Branch, Order, OrderPackingSlip, OrderSource, OrderStatus, User } from '@/types';
 import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
+import { ConfirmManualPaymentModal } from '@/components/admin/ConfirmManualPaymentModal';
 import { sanitizeAvailableQty } from '@/utils/stock';
+import { canRoleConfirmManualPayment } from '@/utils/vietQr';
+import { resolveOrderSource } from '@/utils/b2bPricing';
 import {
   canUserModifyOrder,
   isPosOrder,
@@ -112,6 +117,7 @@ export default function OrdersManagementBoard({
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
+  const [selectedSource, setSelectedSource] = useState<'ALL' | OrderSource>('ALL');
   const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -120,6 +126,7 @@ export default function OrdersManagementBoard({
 
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [cancellingPosOrder, setCancellingPosOrder] = useState<Order | null>(null);
+  const [confirmingPaymentOrder, setConfirmingPaymentOrder] = useState<Order | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
 
@@ -167,6 +174,8 @@ export default function OrdersManagementBoard({
 
   const effectiveStaffId =
     !isStaffRole && selectedStaffId !== 'ALL' ? selectedStaffId : undefined;
+  const effectiveSource =
+    !isStaffRole && selectedSource !== 'ALL' ? selectedSource : undefined;
 
   const {
     data: ordersRes,
@@ -180,6 +189,7 @@ export default function OrdersManagementBoard({
       isStaffRole ? 'STAFF' : isManagerRole ? 'MANAGER' : 'ADMIN',
       effectiveQueryBranchId || 'ALL',
       effectiveStaffId || 'ALL',
+      effectiveSource || 'ALL',
       activeTab,
       debouncedSearch,
       page,
@@ -189,6 +199,7 @@ export default function OrdersManagementBoard({
       ordersApi.getAllPaged({
         branchId: effectiveQueryBranchId,
         staffId: effectiveStaffId,
+        source: effectiveSource,
         statusGroup: activeTab === 'ALL' ? undefined : activeTab,
         search: debouncedSearch || undefined,
         page,
@@ -486,6 +497,32 @@ export default function OrdersManagementBoard({
     }
   };
 
+  const renderOrderSourceBadge = (order: Order) => {
+    const src = resolveOrderSource(order);
+    if (src === 'B2B') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-extrabold whitespace-nowrap">
+          <Briefcase className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>{t.b2bRevenue.sourceB2b}</span>
+        </span>
+      );
+    }
+    if (src === 'POS') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-bold whitespace-nowrap">
+          <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>{t.b2bRevenue.sourcePos}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-[#C2410C] border border-orange-200 text-[11px] font-bold whitespace-nowrap">
+        <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>{t.b2bRevenue.sourceRetail}</span>
+      </span>
+    );
+  };
+
   const orderColumns: DataTableColumn<Order>[] = [
     {
       key: 'orderCode',
@@ -506,6 +543,12 @@ export default function OrdersManagementBoard({
           </span>
         </>
       ),
+    },
+    {
+      key: 'source',
+      header: t.b2bRevenue.orderColSource,
+      className: 'whitespace-nowrap',
+      render: (order) => renderOrderSourceBadge(order),
     },
     {
       key: 'customer',
@@ -683,9 +726,26 @@ export default function OrdersManagementBoard({
         const nextActions = canModify ? getNextActions(order.status) : [];
         const canCancelPos =
           canModify && isPosOrder(order) && order.status === 'DELIVERED';
+        const canConfirmTransfer =
+          canRoleConfirmManualPayment(user?.role) &&
+          (order.paymentMethod === 'VIETQR' ||
+            order.paymentMethod === 'BANK_TRANSFER') &&
+          order.paymentStatus === 'UNPAID' &&
+          order.status !== 'CANCELLED';
         const isUpdating = updatingOrderId === order.id;
         return (
           <div className="inline-flex items-center gap-1.5">
+            {canConfirmTransfer && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => setConfirmingPaymentOrder(order)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{t.vietQr.confirmPaymentBtn}</span>
+              </button>
+            )}
             {nextActions.map((act) => (
               <button
                 key={act.target}
@@ -804,6 +864,51 @@ export default function OrdersManagementBoard({
                     showCity
                     allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
                   />
+                )}
+
+                {!isStaffRole && (
+                  <div className="w-full sm:w-44">
+                    <Select
+                      value={selectedSource}
+                      onValueChange={(val) => {
+                        setSelectedSource(val as 'ALL' | OrderSource);
+                        setPage(1);
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label={t.b2bRevenue.sourceFilterLabel}
+                        className="h-10 bg-[#F8F7F4]"
+                      >
+                        <SelectValue placeholder={t.b2bRevenue.filterAllSources} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">
+                          {t.b2bRevenue.filterAllSources}
+                          {typeof ordersMeta?.sourceCounts?.ALL === 'number'
+                            ? ` (${ordersMeta.sourceCounts.ALL})`
+                            : ''}
+                        </SelectItem>
+                        <SelectItem value="RETAIL">
+                          {t.b2bRevenue.sourceRetail}
+                          {typeof ordersMeta?.sourceCounts?.RETAIL === 'number'
+                            ? ` (${ordersMeta.sourceCounts.RETAIL})`
+                            : ''}
+                        </SelectItem>
+                        <SelectItem value="POS">
+                          {t.b2bRevenue.sourcePos}
+                          {typeof ordersMeta?.sourceCounts?.POS === 'number'
+                            ? ` (${ordersMeta.sourceCounts.POS})`
+                            : ''}
+                        </SelectItem>
+                        <SelectItem value="B2B">
+                          {t.b2bRevenue.sourceB2b}
+                          {typeof ordersMeta?.sourceCounts?.B2B === 'number'
+                            ? ` (${ordersMeta.sourceCounts.B2B})`
+                            : ''}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 )}
 
                 {!isStaffRole && (
@@ -1003,9 +1108,12 @@ export default function OrdersManagementBoard({
                   className="h-7 w-auto object-contain"
                 />
                 <div>
-                  <h3 className="text-base font-bold text-[#231812] font-mono">
-                    {selectedOrder.orderCode}
-                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-bold text-[#231812] font-mono">
+                      {selectedOrder.orderCode}
+                    </h3>
+                    {renderOrderSourceBadge(selectedOrder)}
+                  </div>
                   <p className="text-[11px] text-stone-500">
                     {formatDateTime(selectedOrder.createdAt, locale)}
                   </p>
@@ -1323,6 +1431,21 @@ export default function OrdersManagementBoard({
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
+                {canRoleConfirmManualPayment(user?.role) &&
+                  (selectedOrder.paymentMethod === 'VIETQR' ||
+                    selectedOrder.paymentMethod === 'BANK_TRANSFER') &&
+                  selectedOrder.paymentStatus === 'UNPAID' &&
+                  selectedOrder.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      disabled={updatingOrderId === selectedOrder.id}
+                      onClick={() => setConfirmingPaymentOrder(selectedOrder)}
+                      className="px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{t.vietQr.confirmPaymentBtn}</span>
+                    </button>
+                  )}
                 {canUserModifyOrder(selectedOrder, user) &&
                   getNextActions(selectedOrder.status).map((act) => (
                     <button
@@ -1380,6 +1503,11 @@ export default function OrdersManagementBoard({
             cancelPosMutation.mutate(cancellingPosOrder.id);
           }
         }}
+      />
+
+      <ConfirmManualPaymentModal
+        order={confirmingPaymentOrder}
+        onClose={() => setConfirmingPaymentOrder(null)}
       />
 
       {/* Isolated Printable Bakery Packing Slip (@media print only) */}

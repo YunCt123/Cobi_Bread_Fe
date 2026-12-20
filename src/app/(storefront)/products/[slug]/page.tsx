@@ -32,11 +32,13 @@ import {
 import { branchesApi, productsApi } from '@/services';
 import type { Branch, Product, ProductBranchAvailabilityItem } from '@/types';
 import { useCartStore } from '@/stores/cart.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { useMounted } from '@/hooks/useMounted';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { clampQuantityToStock } from '@/utils/stock';
+import { resolveProductPricing } from '@/utils/b2bPricing';
 import { getBranchDistanceKm, getLocalizedRegionLabel } from '@/utils/location';
 import {
   useTranslation,
@@ -52,6 +54,8 @@ export default function ProductDetailPage() {
   const slug = params.slug as string;
   const queryClient = useQueryClient();
   const mounted = useMounted();
+  const { user } = useAuthStore();
+  const pricingScope = mounted && user?.role === 'B2B' ? 'B2B' : 'RETAIL';
   const { items: cartItems, addItem } = useCartStore();
   const {
     selectedBranch,
@@ -69,7 +73,7 @@ export default function ProductDetailPage() {
   const [inlineStockError, setInlineStockError] = useState<string | null>(null);
 
   const { data: product, isLoading, isError } = useQuery<Product>({
-    queryKey: ['product', slug, locale],
+    queryKey: ['product', slug, locale, pricingScope],
     queryFn: () => productsApi.getBySlug(slug, locale),
     enabled: Boolean(slug),
   });
@@ -239,6 +243,7 @@ export default function ProductDetailPage() {
   const productDesc = getLocalizedProductDescription(product, locale);
   const productIngredients = getLocalizedProductIngredients(product, locale);
   const categoryName = getLocalizedCategoryName(product.category, locale);
+  const pricing = resolveProductPricing(product, mounted ? user?.role : null);
 
   const handleSelectAvailabilityBranch = (item: ProductBranchAvailabilityItem) => {
     if (item.availableQty <= 0) return;
@@ -458,10 +463,20 @@ export default function ProductDetailPage() {
                   {productName}
                 </h1>
 
-                <div className="flex items-baseline gap-3">
-                  <span className="text-3xl font-black text-[#F37021]">
-                    {formatVND(product.price, locale)}
+                <div className="flex items-baseline gap-3 flex-wrap">
+                  <span className="text-3xl font-black text-[#F37021] tabular-nums">
+                    {formatVND(pricing.displayPrice, locale)}
                   </span>
+                  {pricing.isWholesale && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-600 text-white text-xs font-extrabold uppercase tracking-wider shadow-xs">
+                      {t.b2bRevenue.wholesaleBadge}
+                    </span>
+                  )}
+                  {pricing.isWholesale && pricing.showRetailStrikethrough && (
+                    <span className="text-sm font-semibold text-stone-400 line-through tabular-nums">
+                      {t.b2bRevenue.retailStrikePrefix} {formatVND(pricing.retailPrice, locale)}
+                    </span>
+                  )}
                   <span className="text-xs text-stone-500 font-medium flex items-center gap-1">
                     <Scale className="w-3.5 h-3.5" />
                     {t.productDetail.netWeightLabel}{' '}
@@ -767,7 +782,7 @@ export default function ProductDetailPage() {
                         : !currentBranch
                         ? t.stockControl.selectBranchToOrder
                         : `${t.productDetail.addToCartBtn} • ${formatVND(
-                            product.price * displayQuantity,
+                            pricing.displayPrice * displayQuantity,
                             locale
                           )}`}
                     </span>
