@@ -38,6 +38,7 @@ import {
   ShoppingCart,
   ClipboardCheck,
   BarChart3,
+  QrCode,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import { ordersApi, inventoryApi } from '@/services';
@@ -74,8 +75,10 @@ const FIXED_VIEWPORT_LIST_PATHS = [
   '/admin/categories',
   '/admin/users',
   '/admin/branches',
+  '/admin/payments',
   '/admin/stock-reports',
   '/manager/orders',
+  '/manager/payments',
   '/manager/inventory',
   '/manager/stock-reports',
   '/manager/staff',
@@ -218,6 +221,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               badgeTone: 'orange',
             },
             {
+              label: t.vietQr.navAdminPayments,
+              href: '/admin/payments',
+              icon: <QrCode className="w-4 h-4 shrink-0" />,
+            },
+            {
               label: locale === 'en' ? 'FEFO Inventory' : 'Kho Lô FEFO',
               href: '/admin/inventory',
               icon: <Boxes className="w-4 h-4 shrink-0" />,
@@ -313,6 +321,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             icon: <ClipboardList className="w-4 h-4 shrink-0" />,
             badgeCount: pendingOrdersCount,
             badgeTone: 'orange',
+          },
+          {
+            label: t.vietQr.navManagerPayments,
+            href: '/manager/payments',
+            icon: <QrCode className="w-4 h-4 shrink-0" />,
           },
           {
             label: locale === 'en' ? 'FEFO Batch Stock' : 'Kho Lô Hàng FEFO',

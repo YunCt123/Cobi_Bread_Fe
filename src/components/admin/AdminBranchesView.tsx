@@ -14,6 +14,7 @@ import {
   Phone,
   ExternalLink,
   Power,
+  QrCode,
   ShoppingBag,
   Boxes,
 } from 'lucide-react';
@@ -26,10 +27,18 @@ import {
   ActionButtons,
   EmptyState,
 } from '@/components/common';
+import { BranchPaymentConfigModal } from '@/components/admin/BranchPaymentConfigModal';
 import { SCROLL_LOCK_TARGET_ATTR } from '@/hooks/useLockBodyScroll';
 import { useAuthStore } from '@/stores/auth.store';
-import { branchesApi, ordersApi, inventoryApi } from '@/services';
-import { Branch, CreateBranchInput, Order, InventoryBatch } from '@/types';
+import { branchesApi, ordersApi, inventoryApi, paymentsApi } from '@/services';
+import {
+  AdminBranchPaymentConfigRow,
+  Branch,
+  CreateBranchInput,
+  Order,
+  InventoryBatch,
+} from '@/types';
+import { maskBankAccountNumber } from '@/utils/vietQr';
 import { formatVND } from '@/components/storefront/ProductCard';
 import { getBranchVisualMeta } from '@/data/cobi-content';
 import {
@@ -45,7 +54,7 @@ export function AdminBranchesView() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isHydrated } = useAuthStore();
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -53,6 +62,7 @@ export function AdminBranchesView() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [deletingBranch, setDeletingBranch] = useState<Branch | null>(null);
+  const [qrConfigBranch, setQrConfigBranch] = useState<Branch | null>(null);
 
   const [formData, setFormData] = useState<CreateBranchInput>({
     name: '',
@@ -100,6 +110,20 @@ export function AdminBranchesView() {
     queryFn: () => inventoryApi.getBatches(),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
   });
+
+  const { data: paymentConfigs = [] } = useQuery<AdminBranchPaymentConfigRow[]>({
+    queryKey: ['admin-branch-payment-configs'],
+    queryFn: () => paymentsApi.listAdminBranchConfigs(),
+    enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
+  });
+
+  const paymentConfigByBranchId = useMemo(() => {
+    const map: Record<string, AdminBranchPaymentConfigRow> = {};
+    for (const row of paymentConfigs) {
+      map[row.branchId] = row;
+    }
+    return map;
+  }, [paymentConfigs]);
 
   useRealtimeEvent(
     [
@@ -488,6 +512,42 @@ export function AdminBranchesView() {
                           {branch.phone}
                         </span>
                       </p>
+                      {(() => {
+                        const pRow = paymentConfigByBranchId[branch.id];
+                        const pCfg = pRow?.config;
+                        const enabled = Boolean(pRow?.vietQrEnabled && pCfg?.isEnabled);
+                        return (
+                          <div className="pt-1 flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                                enabled
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : pCfg
+                                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                  : 'bg-stone-100 border-stone-200 text-stone-500'
+                              }`}
+                            >
+                              <QrCode className="w-3 h-3" aria-hidden="true" />
+                              <span>
+                                {enabled
+                                  ? `${pCfg?.bankCode} • ${maskBankAccountNumber(
+                                      pCfg?.maskedAccountNumber || pCfg?.accountNumber
+                                    )}`
+                                  : pCfg
+                                  ? t.vietQr.statusDisabled
+                                  : t.vietQr.statusNotConfigured}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQrConfigBranch(branch)}
+                              className="text-[11px] font-bold text-[#F37021] hover:underline cursor-pointer"
+                            >
+                              {t.vietQr.configureBtn}
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -688,6 +748,18 @@ export function AdminBranchesView() {
         isPending={deleteMutation.isPending}
         onCancel={() => setDeletingBranch(null)}
         onConfirm={() => deletingBranch && deleteMutation.mutate(deletingBranch.id)}
+      />
+
+      {/* Per-Branch VietQR Bank Account Configuration Modal */}
+      <BranchPaymentConfigModal
+        branchId={qrConfigBranch?.id || null}
+        branchName={
+          qrConfigBranch ? getLocalizedBranchName(qrConfigBranch, locale) : undefined
+        }
+        initialRow={
+          qrConfigBranch ? paymentConfigByBranchId[qrConfigBranch.id] ?? null : null
+        }
+        onClose={() => setQrConfigBranch(null)}
       />
     </PortalShell>
   );
