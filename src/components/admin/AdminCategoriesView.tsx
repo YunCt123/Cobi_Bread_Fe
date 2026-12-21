@@ -4,16 +4,16 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Layers, Plus, Search } from 'lucide-react';
+import { Layers, Plus, RefreshCw, Search } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
   AdminListShell,
   PortalPageHeader,
-  PortalModal,
+  PortalDialog,
   PortalDataTable,
   TablePagination,
   EmptyState,
-  ConfirmDialog,
+  PortalAlertDialog,
   ActionButtons,
   type DataTableColumn,
 } from '@/components/common';
@@ -25,6 +25,7 @@ import { getApiErrorMessage } from '@/utils/error';
 import { formatNumber } from '@/utils/format';
 import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 
 export function AdminCategoriesView() {
   const router = useRouter();
@@ -66,7 +67,7 @@ export function AdminCategoriesView() {
     }
   }, [isHydrated, user, router]);
 
-  const { data: categoriesRes, isLoading } = useQuery({
+  const { data: categoriesRes, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['categories', locale, debouncedSearch, page, pageSize],
     queryFn: () =>
       categoriesApi.getAllPaged({
@@ -158,6 +159,12 @@ export function AdminCategoriesView() {
     },
   });
 
+  useTrackGlobalLoading(
+    createMutation.isPending ||
+      updateMutation.isPending ||
+      deleteMutation.isPending
+  );
+
   const openAddModal = () => {
     setEditingCategory(null);
     setFormData({
@@ -243,6 +250,7 @@ export function AdminCategoriesView() {
     {
       key: 'actions',
       header: locale === 'en' ? 'Actions' : 'Thao Tác',
+      stickyRight: true,
       headerClassName: 'text-right px-5 py-3.5',
       className: 'px-5 py-4 text-right whitespace-nowrap',
       render: (cat) => (
@@ -274,6 +282,17 @@ export function AdminCategoriesView() {
                 : 'Quản lý danh mục phân loại bánh chủ lực, tên song ngữ VI/EN, đường dẫn slug và thứ tự hiển thị.'
             }
             icon={<Layers className="w-6 h-6" />}
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            }
             actionLabel={locale === 'en' ? 'Add Category' : 'Thêm danh mục mới'}
             actionIcon={<Plus className="w-4 h-4" />}
             onAction={openAddModal}
@@ -339,7 +358,7 @@ export function AdminCategoriesView() {
       </AdminListShell>
 
       {/* Delete Confirmation Dialog */}
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(deletingCategory)}
         title={locale === 'en' ? 'Delete Category?' : 'Xác nhận xóa danh mục?'}
         subtitle={deletingCategory?.name}
@@ -356,7 +375,7 @@ export function AdminCategoriesView() {
       />
 
       {/* Add / Edit Category Modal (No Parent Category Field) */}
-      <PortalModal
+      <PortalDialog
         open={isModalOpen}
         onOpenChange={(next) => !next && closeModal()}
         title={
@@ -368,7 +387,6 @@ export function AdminCategoriesView() {
             ? 'Add New Category'
             : 'Thêm danh mục mới'
         }
-        icon={<Layers className="w-4 h-4" />}
         maxWidth="md"
         formId="category-form"
         isPending={createMutation.isPending || updateMutation.isPending}
@@ -433,7 +451,7 @@ export function AdminCategoriesView() {
             </div>
           </div>
         </form>
-      </PortalModal>
+      </PortalDialog>
     </PortalShell>
   );
 }

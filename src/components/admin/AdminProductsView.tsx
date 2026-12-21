@@ -1,31 +1,46 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
   Package,
   Plus,
+  RefreshCw,
   Search,
-  Flame,
-  Info,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
   AdminListShell,
   PortalPageHeader,
-  PortalModal,
+  PortalDialog,
   PortalDataTable,
   TablePagination,
   EmptyState,
-  ConfirmDialog,
+  FilterPills,
+  PortalAlertDialog,
   ActionButtons,
-  MediaUploader,
   type DataTableColumn,
 } from '@/components/common';
-import { ProductQrScanner } from '@/components/admin/ProductQrScanner';
+const ProductQrScanner = dynamic(
+  () => import('@/components/admin/ProductQrScanner').then((m) => m.ProductQrScanner),
+  {
+    ssr: false,
+    loading: () => <div className="h-14 rounded-xl bg-stone-100 animate-pulse mb-4" />,
+  }
+);
+const MediaUploader = dynamic(
+  () => import('@/components/common/MediaUploader').then((m) => m.MediaUploader),
+  {
+    ssr: false,
+    loading: () => <div className="h-28 rounded-xl bg-stone-100 animate-pulse" />,
+  }
+);
+import { Separator } from '@/components/ui/separator';
 import {
   Select,
   SelectTrigger,
@@ -125,7 +140,7 @@ export function AdminProductsView() {
     queryFn: () => categoriesApi.getAll(locale),
   });
 
-  const { data: productsData, isLoading } = useQuery({
+  const { data: productsData, isLoading, isFetching, refetch } = useQuery({
     queryKey: [
       'admin-products',
       locale,
@@ -234,6 +249,12 @@ export function AdminProductsView() {
       setDeletingProduct(null);
     },
   });
+
+  useTrackGlobalLoading(
+    createMutation.isPending ||
+      updateMutation.isPending ||
+      deleteMutation.isPending
+  );
 
   const triggerHighlight = (keys: string[]) => {
     if (highlightTimerRef.current) {
@@ -491,7 +512,7 @@ export function AdminProductsView() {
     {
       key: 'product',
       header: locale === 'en' ? 'Product (VI / EN)' : 'Sản Phẩm (VI / EN)',
-      className: 'px-4 py-3.5',
+      className: 'px-4 py-3.5 min-w-[220px]',
       render: (p) => (
         <div className="flex items-center gap-3">
           <img
@@ -507,28 +528,19 @@ export function AdminProductsView() {
             >
               {getLocalizedProductName(p, locale)}
             </Link>
-            {p.nameEn && (
-              <span className="text-[11px] text-[#F37021] font-medium block line-clamp-1">
-                EN: {p.nameEn}
-              </span>
-            )}
-            <span className="text-[10px] text-stone-400 font-mono block">/{p.slug}</span>
+            <span className="text-[11px] text-stone-500 font-mono block truncate">
+              {p.sku} • {formatNumber(p.netWeightG)}g
+            </span>
           </div>
         </div>
       ),
-    },
-    {
-      key: 'sku',
-      header: 'SKU',
-      className: 'px-4 py-3.5 font-mono text-xs font-semibold text-stone-700 whitespace-nowrap',
-      render: (p) => p.sku,
     },
     {
       key: 'category',
       header: locale === 'en' ? 'Category' : 'Danh Mục',
       className: 'px-4 py-3.5 text-xs whitespace-nowrap',
       render: (p) => (
-        <span className="px-2.5 py-1 rounded-md bg-stone-100 text-stone-800 font-medium">
+        <span className="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 font-semibold border border-stone-200">
           {getLocalizedCategoryName(p.category, locale)}
         </span>
       ),
@@ -542,9 +554,9 @@ export function AdminProductsView() {
         const b2bVal = p.effectiveWholesalePrice ?? p.wholesalePrice;
         return (
           <div>
-            <span className="font-black text-[#F37021] block">{formatVND(p.price)}</span>
+            <span className="font-bold text-[#231812] block">{formatVND(p.price)}</span>
             {typeof b2bVal === 'number' && b2bVal >= 0 && (
-              <span className="text-[11px] font-bold text-indigo-700 block">
+              <span className="text-[11px] font-semibold text-stone-500 block">
                 {t.b2bRevenue.wholesaleBadge}: {formatVND(b2bVal)}
               </span>
             )}
@@ -558,51 +570,41 @@ export function AdminProductsView() {
       headerClassName: 'text-right px-4 py-3.5',
       className: 'px-4 py-3.5 text-right whitespace-nowrap',
       render: (p) => (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums bg-emerald-50 text-emerald-800 border border-emerald-200">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums bg-emerald-50 text-emerald-800 border border-emerald-200">
           {formatNumber(p.quantity ?? 0)}
         </span>
       ),
     },
     {
-      key: 'weight',
-      header: locale === 'en' ? 'Weight' : 'Khối Lượng',
-      className: 'px-4 py-3.5 text-xs text-stone-700 font-mono whitespace-nowrap',
-      render: (p) => `${formatNumber(p.netWeightG)}g`,
-    },
-    {
       key: 'storage',
-      header: locale === 'en' ? 'Storage' : 'Bảo Quản',
+      header: locale === 'en' ? 'Storage & Channel' : 'Bảo Quản & Kênh',
       className: 'px-4 py-3.5 whitespace-nowrap',
       render: (p) => {
         const storageInfo = getStorageBadge(p.storageType, locale);
         return (
-          <span
-            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${storageInfo.className}`}
-          >
-            {storageInfo.icon}
-            <span>{storageInfo.label}</span>
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span
+              className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${storageInfo.className}`}
+            >
+              {storageInfo.shortLabel}
+            </span>
+            {p.isB2b ? (
+              <span className="px-2 py-0.5 rounded-full border border-indigo-200 text-[10px] font-semibold bg-indigo-50 text-indigo-800">
+                B2B
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full border border-stone-200 text-[10px] font-semibold bg-stone-100 text-stone-600">
+                B2C
+              </span>
+            )}
+          </div>
         );
       },
     },
     {
-      key: 'channel',
-      header: locale === 'en' ? 'Channel' : 'Kênh',
-      className: 'px-4 py-3.5 whitespace-nowrap',
-      render: (p) =>
-        p.isB2b ? (
-          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 uppercase">
-            B2B
-          </span>
-        ) : (
-          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-stone-100 text-stone-600">
-            B2C
-          </span>
-        ),
-    },
-    {
       key: 'actions',
       header: locale === 'en' ? 'Actions' : 'Thao Tác',
+      stickyRight: true,
       headerClassName: 'text-right px-4 py-3.5',
       className: 'px-4 py-3.5 text-right whitespace-nowrap',
       render: (p) => (
@@ -634,6 +636,17 @@ export function AdminProductsView() {
                 : 'Quản lý tên bánh VI/EN, số lượng, nhiệt độ bảo quản, khối lượng tịnh, thành phần và bảng dinh dưỡng.'
             }
             icon={<Package className="w-6 h-6" />}
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            }
             actionLabel={locale === 'en' ? 'Add New Product' : 'Thêm sản phẩm mới'}
             actionIcon={<Plus className="w-4 h-4" />}
             onAction={openAddModal}
@@ -642,31 +655,35 @@ export function AdminProductsView() {
         toolbar={
           <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {[
-                { id: '' as const, label: locale === 'en' ? 'All Temps' : 'Tất cả bảo quản' },
-                { id: 'FRESH' as const, label: locale === 'en' ? 'Fresh 0-10°C' : 'Bánh tươi 0-10°C' },
-                {
-                  id: 'FROZEN' as const,
-                  label: locale === 'en' ? 'Frozen -18°C' : 'Đông lạnh -18°C',
-                },
-                { id: 'AMBIENT' as const, label: locale === 'en' ? 'Ambient' : 'Nhiệt độ thường' },
-              ].map((pill) => (
-                <button
-                  key={pill.id || 'ALL'}
-                  type="button"
-                  onClick={() => {
-                    setSelectedStorage(pill.id);
-                    setPage(1);
-                  }}
-                  className={`px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                    selectedStorage === pill.id
-                      ? 'bg-[#231812] text-white'
-                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
+              <FilterPills<'' | StorageType>
+                value={selectedStorage}
+                onChange={(next) => {
+                  setSelectedStorage(next);
+                  setPage(1);
+                }}
+                items={[
+                  {
+                    id: '',
+                    label: locale === 'en' ? 'All Temps' : 'Tất cả bảo quản',
+                    count: selectedStorage === '' ? meta?.total : undefined,
+                  },
+                  {
+                    id: 'FRESH',
+                    label: locale === 'en' ? 'Fresh 0-10°C' : 'Bánh tươi 0-10°C',
+                    count: selectedStorage === 'FRESH' ? meta?.total : undefined,
+                  },
+                  {
+                    id: 'FROZEN',
+                    label: locale === 'en' ? 'Frozen -18°C' : 'Đông lạnh -18°C',
+                    count: selectedStorage === 'FROZEN' ? meta?.total : undefined,
+                  },
+                  {
+                    id: 'AMBIENT',
+                    label: locale === 'en' ? 'Ambient' : 'Nhiệt độ thường',
+                    count: selectedStorage === 'AMBIENT' ? meta?.total : undefined,
+                  },
+                ]}
+              />
 
               <div className="w-full sm:w-52">
                 <Select
@@ -750,8 +767,8 @@ export function AdminProductsView() {
         />
       </AdminListShell>
 
-      {/* Delete Product ConfirmDialog */}
-      <ConfirmDialog
+      {/* Delete Product AlertDialog */}
+      <PortalAlertDialog
         open={Boolean(deletingProduct)}
         title={locale === 'en' ? 'Delete Product?' : 'Xác nhận xóa sản phẩm?'}
         subtitle={deletingProduct?.name}
@@ -767,8 +784,8 @@ export function AdminProductsView() {
         onConfirm={() => deletingProduct && deleteMutation.mutate(deletingProduct.id)}
       />
 
-      {/* Add / Edit Product Modal (Aligned Labels & Shadcn Select & Media Upload) */}
-      <PortalModal
+      {/* Add / Edit Product Modal (Flat shadcn Dialog + Separator sections) */}
+      <PortalDialog
         open={isModalOpen}
         onOpenChange={(next) => !next && closeModal()}
         title={
@@ -780,8 +797,7 @@ export function AdminProductsView() {
             ? 'Add New Product'
             : 'Thêm Sản Phẩm Bánh Mới'
         }
-        icon={<Package className="w-4 h-4" />}
-        maxWidth="md"
+        maxWidth="2xl"
         formId="product-form"
         isPending={createMutation.isPending || updateMutation.isPending}
         submitLabel={
@@ -1026,15 +1042,17 @@ export function AdminProductsView() {
             </div>
           </div>
 
+          <Separator />
+
           {/* Row 5: B2B Checkbox + Optional Wholesale Price */}
-          <div className="p-3.5 rounded-xl bg-[#F8F7F4] border border-black/5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-            <div className="flex items-center gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <div className="flex items-start gap-2.5 pt-1">
               <input
                 type="checkbox"
                 id="isB2b"
                 checked={formData.isB2b}
                 onChange={(e) => setFormData({ ...formData, isB2b: e.target.checked })}
-                className="w-4 h-4 rounded text-[#F37021]"
+                className="w-4 h-4 mt-0.5 rounded border-stone-300 accent-[#F37021]"
               />
               <label htmlFor="isB2b" className="cursor-pointer">
                 <strong className="text-[#231812] block text-xs">
@@ -1042,14 +1060,14 @@ export function AdminProductsView() {
                 </strong>
                 <span className="text-[11px] text-stone-500">
                   {locale === 'en'
-                    ? 'Mark if this item is supplied for cafes, hotels, and restaurant chains.'
-                    : 'Đánh dấu nếu sản phẩm dùng cho kênh nhà hàng, khách sạn, chuỗi cà phê.'}
+                    ? 'Supplied for cafes, hotels, and restaurant chains.'
+                    : 'Dùng cho nhà hàng, khách sạn, chuỗi cà phê.'}
                 </span>
               </label>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-indigo-900 uppercase mb-1 truncate">
+              <label className="block text-xs font-semibold text-stone-700 mb-1 truncate">
                 {t.b2bRevenue.adminWholesalePriceField}
               </label>
               <input
@@ -1064,13 +1082,15 @@ export function AdminProductsView() {
                   })
                 }
                 placeholder={locale === 'en' ? 'Auto -15% if blank' : 'Tự động -15% nếu để trống'}
-                className="h-9 w-full px-3 rounded-xl border border-indigo-200 bg-white font-semibold text-xs focus:outline-none focus:border-indigo-600"
+                className="h-9 w-full px-3 rounded-xl border border-stone-200 bg-white font-semibold text-xs focus:outline-none focus:border-[#F37021]"
               />
               <span className="text-[10px] text-stone-500 block mt-0.5">
                 {t.b2bRevenue.adminWholesalePriceHint}
               </span>
             </div>
           </div>
+
+          <Separator />
 
           {/* Row 6: Multi-media Uploader (Photos & Videos via POST /uploads/media + Manual URL) */}
           <div>
@@ -1144,10 +1164,11 @@ export function AdminProductsView() {
             </div>
           </div>
 
+          <Separator />
+
           {/* Row 9: Nutrition Facts */}
-          <div className="p-4 rounded-2xl bg-[#F8F7F4] border border-black/5 space-y-3">
-            <span className="text-xs font-bold text-[#231812] flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-[#F37021]" />
+          <div className="space-y-3">
+            <span className="text-xs font-bold text-[#231812] block">
               {locale === 'en' ? 'Nutrition Facts (per serving)' : 'Chỉ số dinh dưỡng (trên 1 khẩu phần)'}
             </span>
 
@@ -1163,7 +1184,7 @@ export function AdminProductsView() {
                   onChange={(e) =>
                     setFormData({ ...formData, energyKcal: Number(e.target.value) })
                   }
-                  className="h-9 w-full px-2.5 rounded-lg border border-stone-300 bg-white text-xs"
+                  className="h-9 w-full px-2.5 rounded-lg border border-stone-200 bg-white text-xs"
                 />
               </div>
               <div>
@@ -1175,7 +1196,7 @@ export function AdminProductsView() {
                   min={0}
                   value={formData.carbsG}
                   onChange={(e) => setFormData({ ...formData, carbsG: Number(e.target.value) })}
-                  className="h-9 w-full px-2.5 rounded-lg border border-stone-300 bg-white text-xs"
+                  className="h-9 w-full px-2.5 rounded-lg border border-stone-200 bg-white text-xs"
                 />
               </div>
               <div>
@@ -1189,7 +1210,7 @@ export function AdminProductsView() {
                   onChange={(e) =>
                     setFormData({ ...formData, proteinG: Number(e.target.value) })
                   }
-                  className="h-9 w-full px-2.5 rounded-lg border border-stone-300 bg-white text-xs"
+                  className="h-9 w-full px-2.5 rounded-lg border border-stone-200 bg-white text-xs"
                 />
               </div>
               <div>
@@ -1201,22 +1222,13 @@ export function AdminProductsView() {
                   min={0}
                   value={formData.fatG}
                   onChange={(e) => setFormData({ ...formData, fatG: Number(e.target.value) })}
-                  className="h-9 w-full px-2.5 rounded-lg border border-stone-300 bg-white text-xs"
+                  className="h-9 w-full px-2.5 rounded-lg border border-stone-200 bg-white text-xs"
                 />
               </div>
             </div>
-
-            <p className="text-[11px] text-stone-500 flex items-center gap-1">
-              <Info className="w-3.5 h-3.5 text-stone-400" />
-              <span>
-                {locale === 'en'
-                  ? 'Displayed automatically on the storefront Product Detail nutrition table.'
-                  : 'Hiển thị tự động trên bảng Nutrition Facts ở trang chi tiết bánh.'}
-              </span>
-            </p>
           </div>
         </form>
-      </PortalModal>
+      </PortalDialog>
     </PortalShell>
   );
 }

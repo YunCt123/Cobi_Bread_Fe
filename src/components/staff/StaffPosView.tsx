@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import {
   Banknote,
   Building2,
@@ -24,11 +26,19 @@ import { useAuthStore } from '@/stores';
 import { getLocalizedBranchName, getLocalizedProductName, useTranslation } from '@/i18n';
 import {
   EmptyState,
-  PortalModal,
+  FilterPills,
+  PortalDialog,
   PortalPageHeader,
   RoleBadge,
 } from '@/components/common';
-import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
+import { Separator } from '@/components/ui/separator';
+const PackingSlipPrintSheet = dynamic(
+  () =>
+    import('@/components/admin/PackingSlipPrintSheet').then(
+      (m) => m.PackingSlipPrintSheet
+    ),
+  { ssr: false }
+);
 import {
   addPosCartItem,
   updatePosCartItemQty,
@@ -222,6 +232,8 @@ export function StaffPosView() {
     },
   });
 
+  useTrackGlobalLoading(createPosMutation.isPending);
+
   const handlePrintReceipt = () => {
     if (!receiptOrder || typeof window === 'undefined') return;
     document.body.classList.add('cobi-printing-slip');
@@ -256,9 +268,8 @@ export function StaffPosView() {
         badge={t.staffPortal.posBadge}
         badgeExtra={
           <div className="flex items-center gap-2 flex-wrap">
-            <RoleBadge role="STAFF" compact />
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-bold">
-              <Building2 className="w-3 h-3 text-[#F37021]" />
+            <RoleBadge role="STAFF" compact hideIcon />
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-semibold">
               {branchDisplayName}
             </span>
           </div>
@@ -301,29 +312,32 @@ export function StaffPosView() {
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(
-                  [
-                    { key: 'IN_STOCK', label: locale === 'en' ? 'In Stock' : 'Còn hàng' },
-                    { key: 'ALL', label: locale === 'en' ? 'All' : 'Tất cả' },
-                    { key: 'FRESH', label: locale === 'en' ? 'Fresh' : 'Bánh tươi' },
-                    { key: 'FROZEN', label: locale === 'en' ? 'Frozen' : 'Đông lạnh' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setFilter(tab.key)}
-                    className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                      filter === tab.key
-                        ? 'bg-[#231812] text-white'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200/80'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <FilterPills<StockFilter>
+                value={filter}
+                onChange={setFilter}
+                items={[
+                  {
+                    id: 'IN_STOCK',
+                    label: locale === 'en' ? 'In Stock' : 'Còn hàng',
+                    count: products.filter((p) => Number(availabilityMap[p.id] ?? 0) > 0).length,
+                  },
+                  {
+                    id: 'ALL',
+                    label: locale === 'en' ? 'All' : 'Tất cả',
+                    count: products.length,
+                  },
+                  {
+                    id: 'FRESH',
+                    label: locale === 'en' ? 'Fresh' : 'Bánh tươi',
+                    count: products.filter((p) => p.storageType === 'FRESH').length,
+                  },
+                  {
+                    id: 'FROZEN',
+                    label: locale === 'en' ? 'Frozen' : 'Đông lạnh',
+                    count: products.filter((p) => p.storageType === 'FROZEN').length,
+                  },
+                ]}
+              />
             </div>
 
             {loadingProducts || loadingStock ? (
@@ -395,7 +409,7 @@ export function StaffPosView() {
                               {displayName}
                             </p>
                             {inCartQty > 0 && (
-                              <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-[#F37021] text-white text-[10px] font-black inline-flex items-center justify-center tabular-nums">
+                              <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-[#F37021] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
                                 {inCartQty}
                               </span>
                             )}
@@ -407,7 +421,7 @@ export function StaffPosView() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                        <span className="text-sm font-black text-[#231812] tabular-nums">
+                        <span className="text-sm font-bold text-[#231812] tabular-nums">
                           {formatCurrencyVND(Number(product.price || 0), locale)}
                         </span>
 
@@ -438,7 +452,7 @@ export function StaffPosView() {
               <div className="px-5 py-4 bg-[#231812] text-white flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-[#F37021]" />
-                  <h2 className="text-sm font-extrabold tracking-tight">
+                  <h2 className="text-sm font-semibold tracking-tight">
                     {t.staffPortal.posCartTitle}
                   </h2>
                 </div>
@@ -590,9 +604,9 @@ export function StaffPosView() {
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('CASH')}
-                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         paymentMethod === 'CASH'
-                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs'
+                          ? 'bg-orange-50 border-[#F37021] text-[#231812]'
                           : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
                       }`}
                     >
@@ -602,9 +616,9 @@ export function StaffPosView() {
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('BANK_TRANSFER')}
-                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         paymentMethod === 'BANK_TRANSFER'
-                          ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-2xs'
+                          ? 'bg-orange-50 border-[#F37021] text-[#231812]'
                           : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
                       }`}
                     >
@@ -630,7 +644,7 @@ export function StaffPosView() {
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between items-baseline pt-2 border-t border-stone-200 text-sm font-black text-[#231812]">
+                  <div className="flex justify-between items-baseline pt-2 border-t border-stone-200 text-sm font-bold text-[#231812]">
                     <span>{t.staffPortal.posTotal}</span>
                     <span className="text-lg text-[#F37021] tabular-nums">
                       {formatCurrencyVND(totalAmount, locale)}
@@ -642,7 +656,7 @@ export function StaffPosView() {
                   type="button"
                   disabled={cart.length === 0 || createPosMutation.isPending}
                   onClick={() => createPosMutation.mutate()}
-                  className="w-full h-11 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-sm font-extrabold shadow-md shadow-[#F37021]/25 transition-all inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="w-full h-11 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-sm font-semibold shadow-md shadow-[#F37021]/25 transition-all inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {createPosMutation.isPending ? (
                     <>
@@ -665,8 +679,8 @@ export function StaffPosView() {
       {/* Printable Sheet (Hidden on screen, visible on window.print) */}
       {receiptOrder && <PackingSlipPrintSheet order={receiptOrder} />}
 
-      {/* Receipt Modal */}
-      <PortalModal
+      {/* Receipt Modal (flat shadcn receipt anatomy) */}
+      <PortalDialog
         open={Boolean(receiptOrder)}
         onOpenChange={(open) => {
           if (!open) setReceiptOrder(null);
@@ -677,14 +691,13 @@ export function StaffPosView() {
             ? `${receiptOrder.orderCode} • ${formatDateTime(receiptOrder.createdAt, locale)}`
             : undefined
         }
-        icon={<Receipt className="w-4 h-4" />}
         maxWidth="lg"
         footer={
-          <div className="flex items-center justify-end gap-2.5 w-full">
+          <div className="flex items-center justify-end gap-2 w-full">
             <button
               type="button"
               onClick={handlePrintReceipt}
-              className="h-10 px-4 rounded-xl border border-stone-200 bg-white text-xs font-bold text-[#231812] hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-4 rounded-xl border border-stone-200 bg-white text-xs font-bold text-[#231812] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>{t.staffPortal.posReceiptPrint}</span>
@@ -692,7 +705,7 @@ export function StaffPosView() {
             <button
               type="button"
               onClick={() => setReceiptOrder(null)}
-              className="h-10 px-5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold cursor-pointer"
             >
               {t.staffPortal.posReceiptNewSale}
             </button>
@@ -701,89 +714,83 @@ export function StaffPosView() {
       >
         {receiptOrder && receiptBreakdown && (
           <div className="space-y-4 text-xs sm:text-sm">
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 flex items-center justify-between gap-3">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                  {locale === 'en' ? 'POS Order Completed' : 'Đơn POS Đã Hoàn Tất'}
-                </p>
-                <p className="text-base font-mono font-black text-emerald-950">
-                  {receiptOrder.orderCode}
-                </p>
+                <dt className="text-stone-500">{locale === 'en' ? 'Order Code' : 'Mã đơn'}</dt>
+                <dd className="font-mono font-bold text-[#231812]">{receiptOrder.orderCode}</dd>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
-                {receiptOrder.paymentMethod === 'CASH'
-                  ? t.staffPortal.posPaymentCash
-                  : t.staffPortal.posPaymentBank}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-stone-200/80 bg-[#FAF7F2]/60 p-3.5 text-xs">
-              <div>
-                <p className="text-stone-400 font-semibold">
-                  {locale === 'en' ? 'Branch' : 'Chi nhánh'}
-                </p>
-                <p className="font-bold text-[#231812]">{branchDisplayName}</p>
+              <div className="text-right">
+                <dt className="text-stone-500">{locale === 'en' ? 'Payment' : 'Thanh toán'}</dt>
+                <dd className="font-semibold text-emerald-700">
+                  {receiptOrder.paymentMethod === 'CASH'
+                    ? t.staffPortal.posPaymentCash
+                    : t.staffPortal.posPaymentBank}
+                </dd>
               </div>
               <div>
-                <p className="text-stone-400 font-semibold">
-                  {locale === 'en' ? 'Customer' : 'Khách hàng'}
-                </p>
-                <p className="font-bold text-[#231812]">
+                <dt className="text-stone-500">{locale === 'en' ? 'Branch' : 'Chi nhánh'}</dt>
+                <dd className="font-semibold text-[#231812]">{branchDisplayName}</dd>
+              </div>
+              <div className="text-right">
+                <dt className="text-stone-500">{locale === 'en' ? 'Customer' : 'Khách hàng'}</dt>
+                <dd className="font-semibold text-[#231812]">
                   {receiptOrder.customerName ||
                     (locale === 'en' ? 'Walk-in Guest' : 'Khách lẻ tại quầy')}
                   {receiptOrder.customerPhone ? ` • ${receiptOrder.customerPhone}` : ''}
-                </p>
+                </dd>
               </div>
-            </div>
+            </dl>
 
-            <div className="rounded-xl border border-stone-200 overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#F8F7F4] text-[11px] font-bold uppercase text-stone-500 border-b border-stone-200">
-                  <tr>
-                    <th className="px-3 py-2.5">{locale === 'en' ? 'Item' : 'Sản phẩm'}</th>
-                    <th className="px-3 py-2.5 text-center">{locale === 'en' ? 'Qty' : 'SL'}</th>
-                    <th className="px-3 py-2.5 text-right">{locale === 'en' ? 'Amount' : 'Thành tiền'}</th>
+            <Separator />
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-[11px] font-semibold text-stone-500 border-b border-stone-200">
+                <tr>
+                  <th className="py-2 pr-2">{locale === 'en' ? 'Item' : 'Sản phẩm'}</th>
+                  <th className="py-2 px-2 text-center">{locale === 'en' ? 'Qty' : 'SL'}</th>
+                  <th className="py-2 pl-2 text-right">{locale === 'en' ? 'Amount' : 'Thành tiền'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {(receiptOrder.items || []).map((item, idx) => (
+                  <tr key={item.id || `${item.productId}-${idx}`}>
+                    <td className="py-2.5 pr-2 font-medium text-[#231812]">
+                      {item.product
+                        ? getLocalizedProductName(item.product, locale)
+                        : item.productId}
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-semibold tabular-nums">
+                      {formatNumber(item.quantity)}
+                    </td>
+                    <td className="py-2.5 pl-2 text-right font-semibold tabular-nums">
+                      {formatCurrencyVND(
+                        Number(item.unitPrice || 0) * Number(item.quantity || 0),
+                        locale
+                      )}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {(receiptOrder.items || []).map((item, idx) => (
-                    <tr key={item.id || `${item.productId}-${idx}`}>
-                      <td className="px-3 py-2.5 font-semibold text-[#231812]">
-                        {item.product
-                          ? getLocalizedProductName(item.product, locale)
-                          : item.productId}
-                      </td>
-                      <td className="px-3 py-2.5 text-center font-bold tabular-nums">
-                        {formatNumber(item.quantity)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">
-                        {formatCurrencyVND(
-                          Number(item.unitPrice || 0) * Number(item.quantity || 0),
-                          locale
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
 
-            <div className="rounded-xl bg-[#FAF7F2] border border-stone-200/80 p-3.5 space-y-1.5 text-xs">
+            <Separator />
+
+            <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-stone-600">
                 <span>{t.staffPortal.posSubtotal}</span>
-                <span className="font-bold tabular-nums">
+                <span className="font-semibold tabular-nums">
                   {formatCurrencyVND(receiptBreakdown.itemsSubtotal, locale)}
                 </span>
               </div>
               {receiptBreakdown.discount > 0 && (
                 <div className="flex justify-between text-emerald-700">
                   <span>{t.staffPortal.posDiscountLabel}</span>
-                  <span className="font-bold tabular-nums">
+                  <span className="font-semibold tabular-nums">
                     -{formatCurrencyVND(receiptBreakdown.discount, locale)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between pt-1.5 border-t border-stone-200 text-sm font-black text-[#231812]">
+              <div className="flex justify-between pt-1.5 text-sm font-bold text-[#231812]">
                 <span>{t.staffPortal.posTotal}</span>
                 <span className="text-[#F37021] tabular-nums">
                   {formatCurrencyVND(receiptBreakdown.totalAmount, locale)}
@@ -792,7 +799,7 @@ export function StaffPosView() {
             </div>
           </div>
         )}
-      </PortalModal>
+      </PortalDialog>
     </div>
   );
 }

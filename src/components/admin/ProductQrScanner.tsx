@@ -168,7 +168,7 @@ export function ProductQrScanner({ onParsedProduct }: ProductQrScannerProps) {
             <QrCode className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-xs font-extrabold text-[#231812] flex items-center gap-1.5">
+            <p className="text-xs font-semibold text-[#231812] flex items-center gap-1.5">
               <span>
                 {locale === 'en'
                   ? 'Quick Fill via QR / Barcode'

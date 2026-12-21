@@ -24,6 +24,8 @@ import { useMounted } from '@/hooks/useMounted';
 import { useTranslation } from '@/i18n';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { RoleBadge } from '@/components/common/RoleBadge';
+import { GlobalLoadingOverlay } from '@/components/common/GlobalLoadingOverlay';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatDateTime } from '@/utils/format';
 import { getDefaultHomeRouteForRole } from '@/utils/roleRouting';
@@ -42,6 +44,8 @@ export function ChangePasswordForm() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useTrackGlobalLoading(isSubmitting);
 
   const ready = mounted && isHydrated;
   const isMandatory = Boolean(user?.mustChangePassword);
@@ -197,8 +201,7 @@ export function ChangePasswordForm() {
 
       {/* Main Centered Form Card */}
       <main className="relative z-10 mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-8 sm:px-6">
-        <div className="relative w-full overflow-hidden rounded-3xl border border-white/20 bg-[#FDFBF7] p-6 sm:p-8 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.6)]">
-          <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#F37021] via-[#D99B26] to-[#F37021]" />
+        <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-white p-6 sm:p-8 shadow-2xl">
 
           {/* Header */}
           <div className="mb-6 text-center space-y-2">
@@ -214,13 +217,12 @@ export function ChangePasswordForm() {
             </div>
 
             <div className="flex items-center justify-center gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 border border-orange-200 px-3 py-0.5 text-[11px] font-bold text-[#F37021]">
-                <KeyRound className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center rounded-full bg-orange-50 border border-orange-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
                 {isMandatory
                   ? t.changePassword.mandatoryBadge
                   : t.changePassword.optionalBadge}
               </span>
-              <RoleBadge role={user.role} compact />
+              <RoleBadge role={user.role} compact hideIcon />
             </div>
 
             <h1 className="font-display text-2xl font-bold text-[#231812]">
@@ -234,7 +236,7 @@ export function ChangePasswordForm() {
           </div>
 
           {/* Account Summary */}
-          <div className="mb-5 rounded-2xl border border-[#E8DFD1] bg-[#FAF7F2] px-4 py-3 text-xs space-y-1">
+          <div className="mb-5 border-y border-stone-200 py-3 text-xs space-y-1">
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-[#231812] truncate">{user.fullName}</span>
               <span className="font-mono text-stone-500 truncate">{user.email}</span>
@@ -377,6 +379,7 @@ export function ChangePasswordForm() {
       <footer className="relative z-10 pb-5 text-center text-xs text-white/45">
         © {new Date().getFullYear()} Cobi Bread Vietnam — Security Portal
       </footer>
+      <GlobalLoadingOverlay />
     </div>
   );
 }

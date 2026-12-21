@@ -17,10 +17,14 @@ import {
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
 import {
-  PortalPageHeader,
-  TableSkeleton,
   EmptyState,
+  PortalDataTable,
+  PortalPageHeader,
+  StatusBadge,
+  TablePagination,
+  type DataTableColumn,
 } from '@/components/common';
+import { paginateItems } from '@/utils/pagination';
 import {
   Select,
   SelectTrigger,
@@ -30,6 +34,7 @@ import {
 } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
 import { ordersApi, analyticsApi, usersApi } from '@/services';
+import { ORDER_STATUS_DOT_COLORS } from '@/constants/status';
 import { Order, OrderStatus, User } from '@/types';
 import { formatVND } from '@/components/storefront/ProductCard';
 import { resolveOrderStaffName } from '@/utils/posPermissions';
@@ -48,6 +53,8 @@ export function ManagerReportsView() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [staffFilter, setStaffFilter] = useState<string>('ALL');
   const [searchInput, setSearchInput] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -103,6 +110,83 @@ export function ManagerReportsView() {
         .includes(q);
     });
   }, [orders, days, statusFilter, searchInput]);
+
+  const { items: paginatedOrders, safePage } = useMemo(
+    () => paginateItems(filteredOrders, page, pageSize),
+    [filteredOrders, page, pageSize]
+  );
+
+  const reportColumns: DataTableColumn<Order>[] = useMemo(
+    () => [
+      {
+        key: 'orderCode',
+        header: locale === 'en' ? 'Order' : 'Đơn Hàng',
+        className: 'whitespace-nowrap',
+        render: (o) => (
+          <div className="space-y-0.5">
+            <p className="font-mono text-xs font-bold text-[#F37021]">{o.orderCode}</p>
+            <p className="text-[11px] font-mono text-stone-400">
+              {formatDateTime(o.createdAt, locale)}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'customer',
+        header: locale === 'en' ? 'Customer' : 'Khách Hàng',
+        render: (o) => (
+          <div>
+            <p className="font-semibold text-[#231812] text-xs">
+              {o.shippingAddress?.recipientName || o.user?.fullName}
+            </p>
+            <span className="text-[11px] font-mono text-stone-400">
+              {o.shippingAddress?.phone}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'staff',
+        header: t.staffPortal.staffColLabel,
+        className: 'text-xs whitespace-nowrap',
+        render: (o) =>
+          resolveOrderStaffName(o) ? (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold">
+              {resolveOrderStaffName(o)}
+            </span>
+          ) : (
+            <span className="text-stone-400">—</span>
+          ),
+      },
+      {
+        key: 'payment',
+        header: locale === 'en' ? 'Payment' : 'Thanh Toán',
+        className: 'font-mono text-xs whitespace-nowrap',
+        render: (o) => `${o.paymentMethod} (${o.paymentStatus})`,
+      },
+      {
+        key: 'status',
+        header: locale === 'en' ? 'Status' : 'Trạng Thái',
+        className: 'whitespace-nowrap',
+        render: (o) => (
+          <StatusBadge
+            variant="order"
+            value={o.status}
+            label={t.ordersPage.statuses[o.status]}
+            className="text-[11px] font-semibold whitespace-nowrap"
+          />
+        ),
+      },
+      {
+        key: 'totalAmount',
+        header: locale === 'en' ? 'Total Amount' : 'Tổng Tiền',
+        headerClassName: 'text-right',
+        className: 'text-right font-bold text-[#231812] tabular-nums whitespace-nowrap',
+        render: (o) => formatVND(o.totalAmount),
+      },
+    ],
+    [locale, t]
+  );
 
   const metrics = useMemo(() => {
     const valid = filteredOrders.filter((o) => o.status !== 'CANCELLED');
@@ -288,7 +372,7 @@ export function ManagerReportsView() {
               <span>{locale === 'en' ? 'Period Revenue' : `Doanh thu (${days} ngày)`}</span>
               <DollarSign className="w-4 h-4 text-[#F37021]" />
             </div>
-            <p className="text-xl font-black text-[#231812] tabular-nums">
+            <p className="text-xl font-bold text-[#231812] tabular-nums">
               {formatVND(metrics.totalRevenue)}
             </p>
           </div>
@@ -298,7 +382,7 @@ export function ManagerReportsView() {
               <span>{locale === 'en' ? 'Filtered Orders' : 'Số đơn trong kỳ'}</span>
               <ShoppingBag className="w-4 h-4 text-blue-600" />
             </div>
-            <p className="text-xl font-black text-[#231812] tabular-nums">
+            <p className="text-xl font-bold text-[#231812] tabular-nums">
               {metrics.totalOrders}
             </p>
           </div>
@@ -308,7 +392,7 @@ export function ManagerReportsView() {
               <span>{locale === 'en' ? 'Average Order Value' : 'Giá trị đơn TB'}</span>
               <Award className="w-4 h-4 text-emerald-600" />
             </div>
-            <p className="text-xl font-black text-[#231812] tabular-nums">
+            <p className="text-xl font-bold text-[#231812] tabular-nums">
               {formatVND(metrics.aov)}
             </p>
           </div>
@@ -318,7 +402,7 @@ export function ManagerReportsView() {
               <span>{locale === 'en' ? 'Fulfillment Rate' : 'Tỷ lệ hoàn tất'}</span>
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             </div>
-            <p className="text-xl font-black text-emerald-600 tabular-nums">
+            <p className="text-xl font-bold text-emerald-600 tabular-nums">
               {metrics.completionRate}%
             </p>
           </div>
@@ -372,12 +456,24 @@ export function ManagerReportsView() {
                     <SelectItem value="ALL">
                       {locale === 'en' ? 'All Statuses' : 'Tất cả trạng thái'}
                     </SelectItem>
-                    <SelectItem value="PENDING">PENDING</SelectItem>
-                    <SelectItem value="CONFIRMED">CONFIRMED</SelectItem>
-                    <SelectItem value="PROCESSING">PROCESSING</SelectItem>
-                    <SelectItem value="SHIPPING">SHIPPING</SelectItem>
-                    <SelectItem value="DELIVERED">DELIVERED</SelectItem>
-                    <SelectItem value="CANCELLED">CANCELLED</SelectItem>
+                    {(
+                      [
+                        'PENDING',
+                        'CONFIRMED',
+                        'PROCESSING',
+                        'SHIPPING',
+                        'DELIVERED',
+                        'CANCELLED',
+                      ] as const
+                    ).map((st) => (
+                      <SelectItem key={st} value={st}>
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${ORDER_STATUS_DOT_COLORS[st]}`}
+                          aria-hidden="true"
+                        />
+                        <span>{t.ordersPage.statuses[st] ?? st}</span>
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -395,84 +491,42 @@ export function ManagerReportsView() {
             </div>
           </div>
 
-          {isLoading ? (
-            <TableSkeleton rows={4} />
-          ) : filteredOrders.length === 0 ? (
-            <EmptyState
-              icon={<FileSpreadsheet className="w-6 h-6" />}
-              title={
-                locale === 'en'
-                  ? 'No orders recorded in this period'
-                  : 'Chưa có đơn hàng nào khớp bộ lọc'
-              }
-              description={
-                locale === 'en'
-                  ? 'Use "Export Revenue CSV" above to export daily revenue metrics.'
-                  : 'Bạn có thể bấm "Xuất CSV Doanh Thu" để tải bảng tổng hợp theo ngày.'
-              }
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
-                  <tr>
-                    <th className="px-4 py-3">{locale === 'en' ? 'Order Code' : 'Mã Đơn'}</th>
-                    <th className="px-4 py-3">{locale === 'en' ? 'Date' : 'Ngày Đặt'}</th>
-                    <th className="px-4 py-3">{t.staffPortal.staffColLabel}</th>
-                    <th className="px-4 py-3">{locale === 'en' ? 'Customer' : 'Khách Hàng'}</th>
-                    <th className="px-4 py-3">{locale === 'en' ? 'Payment' : 'Thanh Toán'}</th>
-                    <th className="px-4 py-3">{locale === 'en' ? 'Status' : 'Trạng Thái'}</th>
-                    <th className="px-4 py-3 text-right">
-                      {locale === 'en' ? 'Total Amount' : 'Tổng Tiền'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredOrders.map((o) => (
-                    <tr key={o.id} className="hover:bg-stone-50/70">
-                      <td className="px-4 py-3.5 font-mono font-bold text-[#F37021]">
-                        {o.orderCode}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-stone-500 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5" />
-                          {formatDateTime(o.createdAt, locale)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs whitespace-nowrap">
-                        {resolveOrderStaffName(o) ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
-                            {resolveOrderStaffName(o)}
-                          </span>
-                        ) : (
-                          <span className="text-stone-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <p className="font-bold text-[#231812] text-xs">
-                          {o.shippingAddress?.recipientName || o.user?.fullName}
-                        </p>
-                        <span className="text-[11px] font-mono text-stone-400">
-                          {o.shippingAddress?.phone}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs">
-                        {o.paymentMethod} ({o.paymentStatus})
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-stone-100 text-[#231812]">
-                          {t.ordersPage.statuses[o.status]}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-black text-[#231812] tabular-nums">
-                        {formatVND(o.totalAmount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <PortalDataTable
+            columns={reportColumns}
+            data={paginatedOrders}
+            keyExtractor={(o) => o.id}
+            isLoading={isLoading}
+            loadingRows={5}
+            stickyHeader
+            emptyState={
+              <EmptyState
+                icon={<FileSpreadsheet className="w-6 h-6" />}
+                title={
+                  locale === 'en'
+                    ? 'No orders recorded in this period'
+                    : 'Chưa có đơn hàng nào khớp bộ lọc'
+                }
+                description={
+                  locale === 'en'
+                    ? 'Use "Export Revenue CSV" above to export daily revenue metrics.'
+                    : 'Bạn có thể bấm "Xuất CSV Doanh Thu" để tải bảng tổng hợp theo ngày.'
+                }
+              />
+            }
+            footer={
+              <TablePagination
+                currentPage={safePage}
+                totalItems={filteredOrders.length}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+                itemLabel={locale === 'en' ? 'orders' : 'đơn'}
+              />
+            }
+          />
         </div>
       </div>
     </PortalShell>

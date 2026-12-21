@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import {
   Building2,
   CheckCircle2,
@@ -15,18 +17,26 @@ import {
 import { toast } from 'sonner';
 import { branchesApi, paymentsApi } from '@/services';
 import { useAuthStore } from '@/stores';
+import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { getLocalizedBranchName, useTranslation } from '@/i18n';
 import {
   AdminListShell,
-  BranchSelect,
-  ConfirmDialog,
+  FilterPills,
+  IconActionButton,
+  PortalAlertDialog,
   EmptyState,
   PortalDataTable,
   PortalPageHeader,
   type DataTableColumn,
 } from '@/components/common';
-import { BranchPaymentConfigModal } from './BranchPaymentConfigModal';
-import { ConfirmManualPaymentModal } from './ConfirmManualPaymentModal';
+const BranchPaymentConfigModal = dynamic(
+  () => import('./BranchPaymentConfigModal').then((m) => m.BranchPaymentConfigModal),
+  { ssr: false }
+);
+const ConfirmManualPaymentModal = dynamic(
+  () => import('./ConfirmManualPaymentModal').then((m) => m.ConfirmManualPaymentModal),
+  { ssr: false }
+);
 import { formatCurrencyVND, formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import { maskBankAccountNumber } from '@/utils/vietQr';
@@ -50,7 +60,8 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
   const [activeTab, setActiveTab] = useState<'CONFIGS' | 'PENDING'>(
     mode === 'ADMIN' ? 'CONFIGS' : 'PENDING'
   );
-  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const branchFilter = mode === 'ADMIN' ? globalBranchId : 'ALL';
   const [editingBranchRow, setEditingBranchRow] =
     useState<AdminBranchPaymentConfigRow | null>(null);
   const [deletingBranchRow, setDeletingBranchRow] =
@@ -133,6 +144,8 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
     },
   });
 
+  useTrackGlobalLoading(toggleMutation.isPending || deleteMutation.isPending);
+
   const configColumns: DataTableColumn<AdminBranchPaymentConfigRow>[] = useMemo(
     () => [
       {
@@ -149,32 +162,26 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
       },
       {
         key: 'bank',
-        header: t.vietQr.colBank,
+        header: locale === 'en' ? 'Bank / Account' : 'Ngân Hàng & TK',
         className: 'whitespace-nowrap text-xs',
         render: (row) =>
           row.config ? (
-            <div>
-              <p className="font-bold text-[#231812]">
-                {row.config.bankName || row.config.bankCode} ({row.config.bankCode})
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[#231812]">
+                {row.config.bankCode} •{' '}
+                <span className="font-mono">
+                  {maskBankAccountNumber(
+                    row.config.maskedAccountNumber || row.config.accountNumber
+                  )}
+                </span>
               </p>
-              <span className="font-mono text-[11px] text-stone-500">
-                BIN: {row.config.bankBin}
+              <span className="font-mono text-[11px] text-stone-500 block">
+                {row.config.bankName || row.config.bankCode} (BIN {row.config.bankBin})
               </span>
             </div>
           ) : (
             <span className="text-stone-400">—</span>
           ),
-      },
-      {
-        key: 'maskedAccount',
-        header: t.vietQr.colMaskedAccount,
-        className: 'whitespace-nowrap font-mono text-xs font-bold text-[#231812]',
-        render: (row) =>
-          row.config
-            ? maskBankAccountNumber(
-                row.config.maskedAccountNumber || row.config.accountNumber
-              )
-            : '—',
       },
       {
         key: 'holder',
@@ -240,30 +247,24 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
       {
         key: 'actions',
         header: locale === 'en' ? 'Actions' : 'Thao Tác',
+        stickyRight: true,
         headerClassName: 'text-right',
         className: 'text-right whitespace-nowrap',
         render: (row) => (
-          <div className="inline-flex items-center gap-1.5">
-            <button
-              type="button"
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <IconActionButton
+              icon={<Edit3 className="w-3.5 h-3.5" />}
+              label={row.hasConfig ? t.vietQr.editConfigBtn : t.vietQr.configureBtn}
+              tone="neutral"
               onClick={() => setEditingBranchRow(row)}
-              className="h-8 px-3 rounded-lg bg-[#231812] hover:bg-[#F37021] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>
-                {row.hasConfig ? t.vietQr.editConfigBtn : t.vietQr.configureBtn}
-              </span>
-            </button>
+            />
             {row.hasConfig && (
-              <button
-                type="button"
-                aria-label={t.vietQr.deleteConfigBtn}
-                title={t.vietQr.deleteConfigBtn}
+              <IconActionButton
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+                label={t.vietQr.deleteConfigBtn}
+                tone="danger"
                 onClick={() => setDeletingBranchRow(row)}
-                className="h-8 w-8 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 inline-flex items-center justify-center cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              />
             )}
           </div>
         ),
@@ -280,7 +281,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         className: 'whitespace-nowrap',
         render: (row) => (
           <div>
-            <p className="font-mono text-xs font-black text-[#F37021]">{row.orderCode}</p>
+            <p className="font-mono text-xs font-bold text-[#F37021]">{row.orderCode}</p>
             <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
               <Clock className="w-3 h-3" />
               {formatDateTime(row.createdAt, locale)}
@@ -323,7 +324,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         key: 'amount',
         header: locale === 'en' ? 'Expected Amount' : 'Số Tiền Cần Nhận',
         headerClassName: 'text-right',
-        className: 'text-right whitespace-nowrap font-black text-[#231812] tabular-nums',
+        className: 'text-right whitespace-nowrap font-bold text-[#231812] tabular-nums',
         render: (row) => formatCurrencyVND(row.totalAmount, locale),
       },
       {
@@ -336,22 +337,28 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
       {
         key: 'actions',
         header: locale === 'en' ? 'Confirm' : 'Đối Soát',
+        stickyRight: true,
         headerClassName: 'text-right',
         className: 'text-right whitespace-nowrap',
         render: (row) => (
-          <button
-            type="button"
-            onClick={() => setConfirmingOrder(row)}
-            className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{t.vietQr.confirmPaymentBtn}</span>
-          </button>
+          <div className="inline-flex items-center justify-end">
+            <IconActionButton
+              icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              label={t.vietQr.confirmPaymentBtn}
+              tone="success"
+              onClick={() => setConfirmingOrder(row)}
+            />
+          </div>
         ),
       },
     ],
     [t, locale]
   );
+
+  const visibleBranchConfigs = useMemo(() => {
+    if (mode !== 'ADMIN' || branchFilter === 'ALL') return branchConfigs;
+    return branchConfigs.filter((c) => c.branchId === branchFilter);
+  }, [mode, branchFilter, branchConfigs]);
 
   const isRefreshing =
     activeTab === 'CONFIGS' ? fetchingConfigs : fetchingPending;
@@ -388,50 +395,26 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
       }
       toolbar={
         <div className="bg-white rounded-2xl border border-black/5 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {mode === 'ADMIN' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('CONFIGS')}
-                className={`h-9 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  activeTab === 'CONFIGS'
-                    ? 'bg-[#231812] text-white'
-                    : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span>
-                  {t.vietQr.tabBranchConfigs} ({branchConfigs.length})
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActiveTab('PENDING')}
-              className={`h-9 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'PENDING'
-                  ? 'bg-[#231812] text-white'
-                  : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>
-                {t.vietQr.tabPendingTransfers} ({pendingTransfers.length})
-              </span>
-            </button>
-          </div>
-
-          {mode === 'ADMIN' && activeTab === 'PENDING' && (
-            <div className="w-full sm:w-64">
-              <BranchSelect
-                branches={branches}
-                value={branchFilter}
-                onValueChange={setBranchFilter}
-                allValue="ALL"
-                allLabel={locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
-              />
-            </div>
-          )}
+          <FilterPills<'CONFIGS' | 'PENDING'>
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              ...(mode === 'ADMIN'
+                ? [
+                    {
+                      id: 'CONFIGS' as const,
+                      label: t.vietQr.tabBranchConfigs,
+                      count: visibleBranchConfigs.length,
+                    },
+                  ]
+                : []),
+              {
+                id: 'PENDING' as const,
+                label: t.vietQr.tabPendingTransfers,
+                count: pendingTransfers.length,
+              },
+            ]}
+          />
         </div>
       }
     >
@@ -440,7 +423,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
           fillHeight
           stickyHeader
           columns={configColumns}
-          data={branchConfigs}
+          data={visibleBranchConfigs}
           keyExtractor={(row) => row.branchId}
           isLoading={loadingConfigs}
           emptyState={
@@ -478,7 +461,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         onClose={() => setEditingBranchRow(null)}
       />
 
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(deletingBranchRow)}
         title={t.vietQr.deleteConfigConfirmTitle}
         subtitle={deletingBranchRow?.branchName}

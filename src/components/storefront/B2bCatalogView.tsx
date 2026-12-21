@@ -21,7 +21,7 @@ import {
 import { categoriesApi, productsApi } from '@/services';
 import { B2bSubNav } from '@/components/storefront/B2bSubNav';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
-import { EmptyState, ProductGridSkeleton } from '@/components/common';
+import { EmptyState, FilterPills, ProductGridSkeleton } from '@/components/common';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { useB2bQuoteStore } from '@/stores/b2bQuote.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -199,45 +199,23 @@ export function B2bCatalogView() {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setManualCategoryId('ALL')}
-                className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                  activeCategoryId === 'ALL'
-                    ? 'bg-[#231812] text-white border-[#231812] shadow-xs'
-                    : 'bg-[#FAF7F2] text-[#4A3B32] border-[#EFE4D8] hover:border-[#F37021] hover:text-[#F37021]'
-                }`}
-              >
-                {t.b2bRfq.catalogAllCategories} ({formatNumber(allProducts.length)})
-              </button>
-
-              {sortedCategories.map((cat) => {
-                const isSelected = activeCategoryId === cat.id;
-                const isFlagship = isFeaturedB2bFrozenCategory(cat);
-                const localizedName = getLocalizedCategoryName(cat, locale);
-                const count = productCountByCategory.get(cat.id) ?? cat._count?.products ?? 0;
-
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setManualCategoryId(cat.id)}
-                    className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer max-w-full ${
-                      isSelected
-                        ? 'bg-[#F37021] text-white border-[#F37021] shadow-xs'
-                        : isFlagship
-                        ? 'bg-orange-50 text-[#9A3412] border-orange-200 hover:border-[#F37021]'
-                        : 'bg-[#FAF7F2] text-[#4A3B32] border-[#EFE4D8] hover:border-[#F37021] hover:text-[#F37021]'
-                    }`}
-                  >
-                    {isFlagship ? <Sparkles className="w-3.5 h-3.5 shrink-0" /> : null}
-                    <span className="truncate">{localizedName}</span>
-                    <span className="opacity-75 tabular-nums shrink-0">({formatNumber(count)})</span>
-                  </button>
-                );
-              })}
-            </div>
+            <FilterPills
+              value={activeCategoryId}
+              onChange={(next) => setManualCategoryId(next)}
+              className="flex-wrap overflow-visible"
+              items={[
+                {
+                  id: 'ALL',
+                  label: t.b2bRfq.catalogAllCategories,
+                  count: allProducts.length,
+                },
+                ...sortedCategories.map((cat) => ({
+                  id: cat.id,
+                  label: getLocalizedCategoryName(cat, locale),
+                  count: productCountByCategory.get(cat.id) ?? cat._count?.products ?? 0,
+                })),
+              ]}
+            />
 
             {/* Category Quick Quote Strip */}
             {sortedCategories.length > 0 ? (
@@ -338,13 +316,12 @@ export function B2bCatalogView() {
                       />
                       <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border backdrop-blur-xs ${storageBadge.className}`}
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border backdrop-blur-xs ${storageBadge.className}`}
                         >
-                          {storageBadge.icon}
-                          <span>{storageBadge.shortLabel}</span>
+                          {storageBadge.shortLabel}
                         </span>
                         {product.isB2b ? (
-                          <span className="px-2.5 py-1 rounded-full bg-[#231812] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                          <span className="px-2 py-0.5 rounded-full bg-[#231812] text-white text-[10px] font-bold uppercase tracking-wider">
                             B2B
                           </span>
                         ) : null}
@@ -408,7 +385,7 @@ export function B2bCatalogView() {
                             <button
                               type="button"
                               onClick={() => addToCart(product, 1)}
-                              className="inline-flex items-center justify-center gap-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                              className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#231812] text-xs font-bold transition-colors cursor-pointer shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
                               <span>{t.productCard.addCart}</span>
@@ -418,9 +395,9 @@ export function B2bCatalogView() {
                             type="button"
                             onClick={() => toggleItem(product)}
                             aria-pressed={isSelectedInQuote}
-                            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                               isSelectedInQuote
-                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                 : 'bg-[#F37021] hover:bg-[#D95D14] text-white'
                             }`}
                           >

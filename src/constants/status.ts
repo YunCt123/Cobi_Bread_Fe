@@ -24,6 +24,39 @@ export const STORAGE_BADGE_STYLES: Record<StorageType, string> = {
   AMBIENT: 'bg-amber-50 text-amber-900 border-amber-200/80',
 };
 
+export const ACTIVE_STATUS_STYLES = {
+  ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  INACTIVE: 'bg-stone-100 text-stone-600 border-stone-200',
+} as const;
+
+export const BATCH_STATUS_STYLES = {
+  IN_TRANSIT: 'bg-sky-50 text-sky-800 border-sky-200',
+  AVAILABLE: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  DISPOSED: 'bg-stone-100 text-stone-600 border-stone-200',
+  EXPIRED: 'bg-red-50 text-red-700 border-red-200',
+} as const;
+
+export const STOCK_REPORT_STATUS_STYLES = {
+  NEW: 'bg-amber-50 text-amber-800 border-amber-200',
+  READ: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+} as const;
+
+export const ORDER_SOURCE_BADGE_STYLES = {
+  B2B: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  POS: 'bg-teal-50 text-teal-800 border-teal-200',
+  RETAIL: 'bg-orange-50 text-[#9A3412] border-orange-200',
+} as const;
+
+export const ORDER_STATUS_DOT_COLORS: Record<OrderStatus, string> = {
+  PENDING: 'bg-amber-500',
+  PAID: 'bg-sky-500',
+  CONFIRMED: 'bg-blue-500',
+  PROCESSING: 'bg-indigo-500',
+  SHIPPING: 'bg-orange-500',
+  DELIVERED: 'bg-emerald-500',
+  CANCELLED: 'bg-red-500',
+};
+
 export const TIMELINE_ORDER_STEPS: OrderStatus[] = [
   'PENDING',
   'CONFIRMED',

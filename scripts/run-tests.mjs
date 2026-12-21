@@ -67,3 +67,4 @@ requireFn(path.join(srcDir, '__tests__', 'vietqr-payments.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'b2b-revenue-and-source.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'branch-dashboard-filter.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'ai-chatbot.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'ui-standards-round2.test.ts'));

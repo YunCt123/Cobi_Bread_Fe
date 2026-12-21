@@ -2,11 +2,12 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { paymentsApi } from '@/services';
-import { PortalModal } from '@/components/common';
+import { PortalDialog } from '@/components/common';
+import { Separator } from '@/components/ui/separator';
 import { useTranslation, getLocalizedBranchName } from '@/i18n';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { formatCurrencyVND } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import type { Order } from '@/types';
@@ -62,20 +63,21 @@ function ConfirmManualPaymentForm({
     },
   });
 
+  useTrackGlobalLoading(confirmMutation.isPending);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     confirmMutation.mutate();
   };
 
   return (
-    <PortalModal
+    <PortalDialog
       open
       onOpenChange={(open) => {
         if (!open && !confirmMutation.isPending) onClose();
       }}
       title={t.vietQr.confirmModalTitle}
       description={t.vietQr.confirmModalDesc}
-      icon={<CheckCircle2 className="w-4 h-4" />}
       maxWidth="md"
       formId="confirm-manual-payment-form"
       submitLabel={t.vietQr.confirmSubmitBtn}
@@ -86,72 +88,76 @@ function ConfirmManualPaymentForm({
         onSubmit={handleSubmit}
         className="space-y-4 text-xs sm:text-sm"
       >
-        <div className="rounded-2xl bg-[#FAF7F2] border border-stone-200/80 p-3.5 space-y-1.5 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">
-              {locale === 'en' ? 'Order Code:' : 'Mã đơn (Nội dung CK):'}
-            </span>
-            <strong className="font-mono text-sm font-black text-[#F37021]">
+        <dl className="space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-stone-500">
+              {locale === 'en' ? 'Order Code' : 'Mã đơn (Nội dung CK)'}
+            </dt>
+            <dd className="font-mono text-sm font-bold text-[#231812]">
               {order.orderCode}
-            </strong>
+            </dd>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">
-              {locale === 'en' ? 'Expected Amount:' : 'Số tiền cần đối chiếu:'}
-            </span>
-            <strong className="text-sm font-black text-[#231812] tabular-nums">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-stone-500">
+              {locale === 'en' ? 'Expected Amount' : 'Số tiền cần đối chiếu'}
+            </dt>
+            <dd className="text-sm font-bold text-[#F37021] tabular-nums">
               {formatCurrencyVND(order.totalAmount, locale)}
-            </strong>
+            </dd>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">
-              {locale === 'en' ? 'Customer:' : 'Khách hàng:'}
-            </span>
-            <strong className="text-[#231812]">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-stone-500">
+              {locale === 'en' ? 'Customer' : 'Khách hàng'}
+            </dt>
+            <dd className="font-semibold text-[#231812] text-right">
               {order.shippingAddress?.recipientName || order.user?.fullName || '—'}
-            </strong>
+            </dd>
           </div>
           {order.branch && (
-            <div className="flex items-center justify-between">
-              <span className="text-stone-500">
-                {locale === 'en' ? 'Branch:' : 'Chi nhánh nhận:'}
-              </span>
-              <strong className="text-[#231812]">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-stone-500">
+                {locale === 'en' ? 'Branch' : 'Chi nhánh nhận'}
+              </dt>
+              <dd className="font-semibold text-[#231812] text-right">
                 {getLocalizedBranchName(order.branch, locale)}
-              </strong>
+              </dd>
             </div>
           )}
-        </div>
+        </dl>
 
-        <div>
-          <label className="block text-xs font-bold text-[#231812] mb-1.5">
-            {t.vietQr.confirmRefLabel}
-          </label>
-          <input
-            type="text"
-            maxLength={100}
-            value={paymentReference}
-            onChange={(e) => setPaymentReference(e.target.value)}
-            placeholder={t.vietQr.confirmRefPlaceholder}
-            className="w-full h-10 px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
-          />
-        </div>
+        <Separator />
 
-        <div>
-          <label className="block text-xs font-bold text-[#231812] mb-1.5">
-            {t.vietQr.confirmNoteLabel}
-          </label>
-          <textarea
-            rows={2}
-            maxLength={300}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder={t.vietQr.confirmNotePlaceholder}
-            className="w-full p-3 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
-          />
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+              {t.vietQr.confirmRefLabel}
+            </label>
+            <input
+              type="text"
+              maxLength={100}
+              value={paymentReference}
+              onChange={(e) => setPaymentReference(e.target.value)}
+              placeholder={t.vietQr.confirmRefPlaceholder}
+              className="w-full h-10 px-3 rounded-xl border border-stone-200 bg-white font-mono text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+              {t.vietQr.confirmNoteLabel}
+            </label>
+            <textarea
+              rows={2}
+              maxLength={300}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t.vietQr.confirmNotePlaceholder}
+              className="w-full p-3 rounded-xl border border-stone-200 bg-white text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
+            />
+          </div>
         </div>
       </form>
-    </PortalModal>
+    </PortalDialog>
   );
 }
 

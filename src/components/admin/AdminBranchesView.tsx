@@ -2,12 +2,15 @@
 
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
   Store,
   Plus,
+  RefreshCw,
   Search,
   MapPin,
   Clock,
@@ -22,12 +25,20 @@ import { PortalShell } from '@/components/layout/PortalShell';
 import {
   AdminListShell,
   PortalPageHeader,
-  PortalModal,
-  ConfirmDialog,
+  PortalDialog,
+  PortalAlertDialog,
   ActionButtons,
   EmptyState,
+  FilterPills,
 } from '@/components/common';
-import { BranchPaymentConfigModal } from '@/components/admin/BranchPaymentConfigModal';
+const BranchPaymentConfigModal = dynamic(
+  () =>
+    import('@/components/admin/BranchPaymentConfigModal').then(
+      (m) => m.BranchPaymentConfigModal
+    ),
+  { ssr: false }
+);
+import { Separator } from '@/components/ui/separator';
 import { SCROLL_LOCK_TARGET_ATTR } from '@/hooks/useLockBodyScroll';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, ordersApi, inventoryApi, paymentsApi } from '@/services';
@@ -93,7 +104,7 @@ export function AdminBranchesView() {
     }
   }, [isHydrated, user, router]);
 
-  const { data: branches = [], isLoading } = useQuery<Branch[]>({
+  const { data: branches = [], isLoading, isFetching, refetch } = useQuery<Branch[]>({
     queryKey: ['branches', locale],
     queryFn: () => branchesApi.getBranches(locale),
     enabled: Boolean(isHydrated && user?.role === 'ADMIN'),
@@ -241,6 +252,13 @@ export function AdminBranchesView() {
     },
   });
 
+  useTrackGlobalLoading(
+    createMutation.isPending ||
+      updateMutation.isPending ||
+      toggleActiveMutation.isPending ||
+      deleteMutation.isPending
+  );
+
   const openAddModal = () => {
     setEditingBranch(null);
     setFormData({
@@ -316,6 +334,17 @@ export function AdminBranchesView() {
                 : 'Cấu hình thông tin song ngữ VI/EN, giờ mở cửa, hotline, liên kết Google Maps và theo dõi Mini KPI.'
             }
             icon={<Store className="w-6 h-6" />}
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            }
             actionLabel={locale === 'en' ? 'Add New Branch' : 'Thêm chi nhánh mới'}
             actionIcon={<Plus className="w-4 h-4" />}
             onAction={openAddModal}
@@ -323,33 +352,22 @@ export function AdminBranchesView() {
         }
         toolbar={
           <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-              <button
-                type="button"
-                onClick={() => setCityFilter('ALL')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  cityFilter === 'ALL'
-                    ? 'bg-[#231812] text-white'
-                    : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                }`}
-              >
-                {locale === 'en' ? 'All Cities' : 'Tất cả khu vực'} ({branches.length})
-              </button>
-              {cities.map((city) => (
-                <button
-                  key={city}
-                  type="button"
-                  onClick={() => setCityFilter(city)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    cityFilter === city
-                      ? 'bg-[#F37021] text-white'
-                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  {city}
-                </button>
-              ))}
-            </div>
+            <FilterPills
+              value={cityFilter}
+              onChange={setCityFilter}
+              items={[
+                {
+                  id: 'ALL',
+                  label: locale === 'en' ? 'All Cities' : 'Tất cả khu vực',
+                  count: branches.length,
+                },
+                ...cities.map((city) => ({
+                  id: city,
+                  label: city,
+                  count: branches.filter((b) => b.city === city).length,
+                })),
+              ]}
+            />
 
             <div className="relative w-full sm:w-72 shrink-0">
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -470,7 +488,7 @@ export function AdminBranchesView() {
                         <span className="text-[10px] text-stone-500 font-medium block">
                           {locale === 'en' ? 'Orders' : 'Đơn hàng'}
                         </span>
-                        <span className="text-xs font-black text-[#231812] tabular-nums flex items-center justify-center gap-1 mt-0.5">
+                        <span className="text-xs font-bold text-[#231812] tabular-nums flex items-center justify-center gap-1 mt-0.5">
                           <ShoppingBag className="w-3 h-3 text-[#F37021]" />
                           {kpi.ordersCount}
                         </span>
@@ -479,7 +497,7 @@ export function AdminBranchesView() {
                         <span className="text-[10px] text-stone-500 font-medium block">
                           {locale === 'en' ? 'FEFO Batches' : 'Lô tồn kho'}
                         </span>
-                        <span className="text-xs font-black text-[#231812] tabular-nums flex items-center justify-center gap-1 mt-0.5">
+                        <span className="text-xs font-bold text-[#231812] tabular-nums flex items-center justify-center gap-1 mt-0.5">
                           <Boxes className="w-3 h-3 text-emerald-600" />
                           {kpi.batchesCount}
                         </span>
@@ -488,7 +506,7 @@ export function AdminBranchesView() {
                         <span className="text-[10px] text-stone-500 font-medium block">
                           {locale === 'en' ? 'Revenue' : 'Doanh thu'}
                         </span>
-                        <span className="text-xs font-black text-[#F37021] tabular-nums block mt-0.5 truncate">
+                        <span className="text-xs font-bold text-[#F37021] tabular-nums block mt-0.5 truncate">
                           {kpi.revenue > 0 ? formatVND(kpi.revenue) : '---'}
                         </span>
                       </div>
@@ -519,7 +537,7 @@ export function AdminBranchesView() {
                         return (
                           <div className="pt-1 flex items-center justify-between gap-2">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10px] font-semibold ${
                                 enabled
                                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                   : pCfg
@@ -527,16 +545,13 @@ export function AdminBranchesView() {
                                   : 'bg-stone-100 border-stone-200 text-stone-500'
                               }`}
                             >
-                              <QrCode className="w-3 h-3" aria-hidden="true" />
-                              <span>
-                                {enabled
-                                  ? `${pCfg?.bankCode} • ${maskBankAccountNumber(
-                                      pCfg?.maskedAccountNumber || pCfg?.accountNumber
-                                    )}`
-                                  : pCfg
-                                  ? t.vietQr.statusDisabled
-                                  : t.vietQr.statusNotConfigured}
-                              </span>
+                              {enabled
+                                ? `${pCfg?.bankCode} • ${maskBankAccountNumber(
+                                    pCfg?.maskedAccountNumber || pCfg?.accountNumber
+                                  )}`
+                                : pCfg
+                                ? t.vietQr.statusDisabled
+                                : t.vietQr.statusNotConfigured}
                             </span>
                             <button
                               type="button"
@@ -565,7 +580,7 @@ export function AdminBranchesView() {
 
                     <ActionButtons
                       onEdit={() => openEditModal(branch)}
-                      editLabel={locale === 'en' ? 'Edit' : 'Sửa'}
+                      editTitle={locale === 'en' ? 'Edit branch' : 'Sửa chi nhánh'}
                       onDelete={() => setDeletingBranch(branch)}
                       deleteTitle={locale === 'en' ? 'Delete branch' : 'Xóa chi nhánh'}
                     />
@@ -579,7 +594,7 @@ export function AdminBranchesView() {
       </AdminListShell>
 
       {/* Add / Edit Branch Bilingual Modal */}
-      <PortalModal
+      <PortalDialog
         open={isModalOpen}
         onOpenChange={setIsModalOpen}
         title={
@@ -591,7 +606,6 @@ export function AdminBranchesView() {
             ? 'Create New Branch'
             : 'Thêm Chi Nhánh Mới'
         }
-        icon={<Store className="w-4 h-4" />}
         maxWidth="2xl"
         formId="branch-form"
         isPending={createMutation.isPending || updateMutation.isPending}
@@ -716,25 +730,27 @@ export function AdminBranchesView() {
             />
           </div>
 
-          <div className="p-3 rounded-xl bg-[#F8F7F4] border border-black/5 flex items-center gap-3">
+          <Separator />
+
+          <div className="flex items-center gap-2.5 py-1">
             <input
               type="checkbox"
               id="branchActive"
               checked={formData.isActive !== false}
               onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-              className="w-4 h-4 rounded text-[#F37021]"
+              className="w-4 h-4 rounded border-stone-300 accent-[#F37021]"
             />
-            <label htmlFor="branchActive" className="text-xs font-bold text-[#231812] cursor-pointer">
+            <label htmlFor="branchActive" className="text-xs font-semibold text-[#231812] cursor-pointer">
               {locale === 'en'
                 ? 'Branch is active and accepting online orders'
                 : 'Chi nhánh đang hoạt động và nhận đơn đặt bánh'}
             </label>
           </div>
         </form>
-      </PortalModal>
+      </PortalDialog>
 
       {/* Delete Confirmation Dialog */}
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(deletingBranch)}
         title={locale === 'en' ? 'Delete Branch?' : 'Xác nhận xóa chi nhánh?'}
         subtitle={deletingBranch?.name}

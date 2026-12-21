@@ -41,9 +41,21 @@ import {
   QrCode,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
-import { ordersApi, inventoryApi } from '@/services';
-import { InventoryBatch, Order } from '@/types';
+import {
+  isAdminGlobalRoute,
+  useAdminScopeStore,
+} from '@/stores/adminScope.store';
+import { branchesApi, ordersApi, inventoryApi } from '@/services';
+import { Branch, InventoryBatch, Order } from '@/types';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { BRAND_ASSETS } from '@/data/cobi-content';
+import { GlobalLoadingOverlay } from '@/components/common/GlobalLoadingOverlay';
 import {
   useTranslation,
   getLocalizedBranchName,
@@ -101,7 +113,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, logout, isHydrated } = useAuthStore();
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const setGlobalBranchId = useAdminScopeStore((s) => s.setSelectedBranchId);
   const { t, locale, setLocale } = useTranslation();
+  const isGlobalAdminPage = roleMode === 'ADMIN' && isAdminGlobalRoute(pathname);
 
   const mounted = useMounted();
   const [rawCollapsed, setIsCollapsed] = useState<boolean>(() =>
@@ -145,6 +160,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       return next;
     });
   };
+
+  const { data: liveBranches = [] } = useQuery<Branch[]>({
+    queryKey: ['branches', locale],
+    queryFn: () => branchesApi.getBranches(locale),
+    enabled: Boolean(isHydrated && user && roleMode === 'ADMIN'),
+    staleTime: 5 * 60 * 1000,
+  });
 
   // Realtime polling for sidebar badges & notification bell (every 15 seconds)
   const { data: liveOrders = [] } = useQuery<Order[]>({
@@ -420,7 +442,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             </div>
             {!compact && (
               <div className="flex flex-col">
-                <span className="text-sm font-extrabold tracking-wide text-white whitespace-nowrap leading-tight">
+                <span className="text-sm font-bold tracking-wide text-white whitespace-nowrap leading-tight">
                   COBI BREAD
                 </span>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#F37021] whitespace-nowrap leading-tight mt-0.5">
@@ -450,8 +472,60 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
           )}
         </div>
 
+        {/* Global Branch Scope Selector (Admin) or Read-Only Assigned Branch (Manager/Staff) */}
+        {!compact && roleMode === 'ADMIN' && (
+          <div className="px-3 pt-3 pb-2 border-b border-white/10 space-y-1.5">
+            <p className="px-0.5 text-[10px] font-bold uppercase tracking-widest text-stone-400">
+              {locale === 'en' ? 'Branch Scope' : 'Phạm vi chi nhánh'}
+            </p>
+            <div className={isGlobalAdminPage ? 'opacity-65' : undefined}>
+              <Select
+                value={mounted ? globalBranchId : 'ALL'}
+                onValueChange={(val) => setGlobalBranchId(val)}
+              >
+                <SelectTrigger
+                  aria-label={locale === 'en' ? 'Global branch scope' : 'Chọn phạm vi chi nhánh'}
+                  className="h-9 bg-white/8 border-white/15 text-white hover:bg-white/12 focus:border-[#F37021] text-xs"
+                >
+                  <SelectValue
+                    placeholder={locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">
+                    {locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
+                  </SelectItem>
+                  {liveBranches.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {getLocalizedBranchName(b, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {isGlobalAdminPage && (
+              <p className="px-0.5 text-[10px] text-stone-400 leading-snug">
+                {locale === 'en'
+                  ? 'This page applies system-wide.'
+                  : 'Trang này áp dụng toàn hệ thống.'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {!compact && roleMode !== 'ADMIN' && user?.branch && (
+          <div className="px-3 pt-3 pb-2 border-b border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+              {locale === 'en' ? 'Assigned Branch' : 'Chi nhánh trực thuộc'}
+            </p>
+            <p className="text-xs font-semibold text-white truncate">
+              {getLocalizedBranchName(user.branch, locale)}
+            </p>
+          </div>
+        )}
+
         {/* Navigation Groups */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 px-3 space-y-6">
+        <div className="portal-thin-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 px-3 space-y-6">
           {navGroups.map((group, gIdx) => (
             <div key={gIdx} className="space-y-1.5">
               {!compact && (
@@ -680,7 +754,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                       </span>
                     </div>
 
-                    <div className="max-h-80 overflow-y-auto divide-y divide-stone-100 text-xs">
+                    <div className="portal-thin-scroll max-h-80 overflow-y-auto divide-y divide-stone-100 text-xs">
                       {pendingOrders.slice(0, 4).map((o) => (
                         <Link
                           key={o.id}
@@ -853,6 +927,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
           </div>
         </main>
       </div>
+      <GlobalLoadingOverlay />
     </div>
   );
 }

@@ -223,7 +223,7 @@ export function SelectContent({
       role="listbox"
       data-scroll-lock-allow="true"
       className={cn(
-        'absolute z-[70] mt-1.5 max-h-64 min-w-full overflow-y-auto overscroll-contain rounded-xl border border-stone-200 bg-white p-1.5 text-xs text-[#231812] shadow-xl animate-in fade-in zoom-in-95 duration-150',
+        'portal-thin-scroll absolute z-[70] mt-1.5 max-h-64 min-w-full w-full overflow-y-auto overscroll-contain rounded-xl border border-stone-200/90 bg-white p-1 text-xs text-[#231812] shadow-lg shadow-stone-900/8 animate-in fade-in zoom-in-95 duration-150',
         align === 'end' ? 'right-0' : 'left-0',
         className
       )}
@@ -288,16 +288,16 @@ export function SelectItem({
         }
       }}
       className={cn(
-        'relative flex w-full select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium outline-none transition-colors cursor-pointer',
+        'relative flex w-full select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-normal outline-none transition-colors cursor-pointer',
         isSelected
-          ? 'bg-orange-50 text-[#F37021] font-bold'
-          : 'text-[#231812] hover:bg-stone-100',
+          ? 'bg-orange-50 text-[#C2410C] font-medium'
+          : 'text-[#231812] hover:bg-stone-50',
         disabled && 'pointer-events-none opacity-45',
         className
       )}
       {...props}
     >
-      <span className="truncate">{children}</span>
+      <span className="flex items-center gap-2 truncate min-w-0">{children}</span>
       {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#F37021]" />}
     </div>
   );

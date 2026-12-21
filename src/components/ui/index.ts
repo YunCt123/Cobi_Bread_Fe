@@ -3,4 +3,8 @@ export * from './Badge';
 export * from './Card';
 export * from './select';
 export * from './dialog';
+export * from './portal-dialog';
+export * from './alert-dialog';
+export * from './sheet';
+export * from './separator';
 export * from './dropdown-menu';

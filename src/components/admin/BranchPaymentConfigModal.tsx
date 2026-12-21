@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, QrCode } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { paymentsApi } from '@/services';
-import { PortalModal } from '@/components/common';
+import { PortalDialog } from '@/components/common';
+import { Separator } from '@/components/ui/separator';
 import {
   Select,
   SelectContent,
@@ -14,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useTranslation } from '@/i18n';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { getApiErrorMessage } from '@/utils/error';
 import { maskBankAccountNumber, normalizeAccountHolderName } from '@/utils/vietQr';
 import type { AdminBranchPaymentConfigRow, SupportedBank } from '@/types';
@@ -94,6 +96,8 @@ function BranchPaymentConfigFormInner({
     },
   });
 
+  useTrackGlobalLoading(upsertMutation.isPending);
+
   const handleBankChange = (nextCode: string) => {
     setBankCode(nextCode);
     const matched = banks.find((b) => b.bankCode === nextCode);
@@ -119,14 +123,13 @@ function BranchPaymentConfigFormInner({
   };
 
   return (
-    <PortalModal
+    <PortalDialog
       open
       onOpenChange={(open) => {
         if (!open && !upsertMutation.isPending) onClose();
       }}
       title={`${t.vietQr.configModalTitle} — ${branchName}`}
       description={t.vietQr.configModalDesc}
-      icon={<QrCode className="w-4 h-4" />}
       maxWidth="lg"
       formId="branch-payment-config-form"
       submitLabel={t.vietQr.saveConfigBtn}
@@ -139,11 +142,11 @@ function BranchPaymentConfigFormInner({
       >
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div className="sm:col-span-2">
-            <label className="block text-xs font-bold text-[#231812] mb-1.5">
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
               {t.vietQr.fieldBankLabel}
             </label>
             <Select value={bankCode} onValueChange={handleBankChange}>
-              <SelectTrigger aria-label={t.vietQr.fieldBankLabel}>
+              <SelectTrigger aria-label={t.vietQr.fieldBankLabel} className="border-stone-200">
                 <SelectValue placeholder={t.vietQr.fieldBankPlaceholder} />
               </SelectTrigger>
               <SelectContent>
@@ -157,7 +160,7 @@ function BranchPaymentConfigFormInner({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#231812] mb-1.5">
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
               {t.vietQr.fieldBankBinLabel}
             </label>
             <input
@@ -168,14 +171,14 @@ function BranchPaymentConfigFormInner({
               value={bankBin}
               onChange={(e) => setBankBin(e.target.value.replace(/\D/g, ''))}
               placeholder="970436"
-              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
+              className="h-10 w-full px-3 rounded-xl border border-stone-200 font-mono text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-bold text-[#231812] mb-1.5">
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
               {t.vietQr.fieldAccountNumberLabel}
             </label>
             <input
@@ -194,18 +197,18 @@ function BranchPaymentConfigFormInner({
                     )}`
                   : '0123456789'
               }
-              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono text-xs focus:outline-none focus:border-[#F37021]"
+              className="h-10 w-full px-3 rounded-xl border border-stone-200 font-mono text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
             />
             {cfg && (
               <p className="mt-1 text-[11px] text-stone-500 font-mono">
-                {locale === 'en' ? 'Saved (masked):' : 'Đang lưu (đã che):'}{' '}
+                {locale === 'en' ? 'Saved:' : 'Đang lưu:'}{' '}
                 {maskBankAccountNumber(cfg.maskedAccountNumber || cfg.accountNumber)}
               </p>
             )}
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#231812] mb-1.5">
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
               {t.vietQr.fieldAccountHolderLabel}
             </label>
             <input
@@ -216,13 +219,13 @@ function BranchPaymentConfigFormInner({
               onChange={(e) => setAccountName(e.target.value)}
               onBlur={() => setAccountName(normalizeAccountHolderName(accountName))}
               placeholder={t.vietQr.fieldAccountHolderPlaceholder}
-              className="h-10 w-full px-3.5 rounded-xl border border-stone-300 font-mono uppercase text-xs focus:outline-none focus:border-[#F37021]"
+              className="h-10 w-full px-3 rounded-xl border border-stone-200 font-mono uppercase text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#231812] mb-1.5">
+          <label className="block text-xs font-semibold text-stone-700 mb-1.5">
             {t.vietQr.fieldPaymentNoteLabel}
           </label>
           <input
@@ -231,23 +234,25 @@ function BranchPaymentConfigFormInner({
             value={paymentNote}
             onChange={(e) => setPaymentNote(e.target.value)}
             placeholder={t.vietQr.fieldPaymentNotePlaceholder}
-            className="h-10 w-full px-3.5 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#F37021]"
+            className="h-10 w-full px-3 rounded-xl border border-stone-200 text-xs text-[#231812] focus:outline-none focus:border-[#F37021] focus:ring-2 focus:ring-[#F37021]/20"
           />
         </div>
 
-        <label className="p-3.5 rounded-xl bg-[#F8F7F4] border border-black/5 flex items-center gap-3 cursor-pointer">
+        <Separator />
+
+        <label className="flex items-center gap-2.5 cursor-pointer py-1">
           <input
             type="checkbox"
             checked={isEnabled}
             onChange={(e) => setIsEnabled(e.target.checked)}
-            className="w-4 h-4 rounded accent-[#F37021]"
+            className="w-4 h-4 rounded border-stone-300 accent-[#F37021]"
           />
-          <span className="text-xs font-bold text-[#231812]">
+          <span className="text-xs font-semibold text-[#231812]">
             {t.vietQr.fieldEnabledLabel}
           </span>
         </label>
       </form>
-    </PortalModal>
+    </PortalDialog>
   );
 }
 
@@ -279,19 +284,18 @@ export function BranchPaymentConfigModal({
 
   if (loadingBanks || loadingDetail) {
     return (
-      <PortalModal
+      <PortalDialog
         open
         onOpenChange={(open) => {
           if (!open) onClose();
         }}
         title={`${t.vietQr.configModalTitle} — ${resolvedName}`}
-        icon={<QrCode className="w-4 h-4" />}
         maxWidth="lg"
       >
         <div className="py-12 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#F37021]" />
         </div>
-      </PortalModal>
+      </PortalDialog>
     );
   }
 

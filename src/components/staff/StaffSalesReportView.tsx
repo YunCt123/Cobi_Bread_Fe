@@ -19,8 +19,9 @@ import { staffApi } from '@/services';
 import { useAuthStore } from '@/stores';
 import { getLocalizedBranchName, useTranslation } from '@/i18n';
 import {
-  ConfirmDialog,
+  PortalAlertDialog,
   EmptyState,
+  IconActionButton,
   PortalDataTable,
   PortalPageHeader,
   RoleBadge,
@@ -31,6 +32,7 @@ import { getApiErrorMessage } from '@/utils/error';
 import { canUserModifyOrder, resolveOrderStaffName } from '@/utils/posPermissions';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import type { StaffSalesReportOrder, StaffSalesReportProduct } from '@/types';
 
 function formatDateYmdVn(date: Date): string {
@@ -111,6 +113,8 @@ export function StaffSalesReportView() {
       );
     },
   });
+  useTrackGlobalLoading(cancelPosMutation.isPending);
+
   const cashBreakdown = summary?.paymentMethodBreakdown?.CASH ?? { orders: 0, revenue: 0 };
   const bankBreakdown = summary?.paymentMethodBreakdown?.BANK_TRANSFER ?? {
     orders: 0,
@@ -158,7 +162,7 @@ export function StaffSalesReportView() {
       {
         key: 'revenue',
         header: locale === 'en' ? 'Revenue' : 'Doanh thu',
-        className: 'text-right font-extrabold tabular-nums text-[#F37021]',
+        className: 'text-right font-semibold tabular-nums text-[#F37021]',
         render: (row) =>
           formatCurrencyVND(Number(row.revenue ?? row.totalRevenue ?? 0), locale),
       },
@@ -170,15 +174,16 @@ export function StaffSalesReportView() {
     () => [
       {
         key: 'orderCode',
-        header: locale === 'en' ? 'Order Code' : 'Mã Đơn',
-        className: 'whitespace-nowrap font-mono text-xs font-bold text-[#F37021]',
-        render: (row) => row.orderCode,
-      },
-      {
-        key: 'createdAt',
-        header: locale === 'en' ? 'Time' : 'Thời Gian',
-        className: 'whitespace-nowrap text-xs font-mono text-stone-500',
-        render: (row) => formatDateTime(row.createdAt, locale),
+        header: locale === 'en' ? 'Order' : 'Đơn Hàng',
+        className: 'whitespace-nowrap',
+        render: (row) => (
+          <div className="space-y-0.5">
+            <p className="font-mono text-xs font-bold text-[#F37021]">{row.orderCode}</p>
+            <p className="text-[11px] font-mono text-stone-400">
+              {formatDateTime(row.createdAt, locale)}
+            </p>
+          </div>
+        ),
       },
       {
         key: 'staff',
@@ -190,9 +195,8 @@ export function StaffSalesReportView() {
             return <span className="text-stone-400">—</span>;
           }
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
-              <UserIcon className="w-3 h-3 text-teal-600 shrink-0" aria-hidden="true" />
-              <span>{staffName}</span>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold">
+              {staffName}
             </span>
           );
         },
@@ -226,12 +230,13 @@ export function StaffSalesReportView() {
         key: 'totalAmount',
         header: locale === 'en' ? 'Amount' : 'Tổng Tiền',
         headerClassName: 'text-right',
-        className: 'text-right whitespace-nowrap font-extrabold tabular-nums text-[#231812]',
+        className: 'text-right whitespace-nowrap font-semibold tabular-nums text-[#231812]',
         render: (row) => formatCurrencyVND(row.totalAmount, locale),
       },
       {
         key: 'actions',
         header: locale === 'en' ? 'Action' : 'Thao Tác',
+        stickyRight: true,
         headerClassName: 'text-right',
         className: 'text-right whitespace-nowrap',
         render: (row) => {
@@ -241,14 +246,14 @@ export function StaffSalesReportView() {
             return <span className="text-xs text-stone-300">—</span>;
           }
           return (
-            <button
-              type="button"
-              onClick={() => setCancellingOrder(row)}
-              className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>{t.staffPortal.cancelPosBtn}</span>
-            </button>
+            <div className="inline-flex items-center justify-end">
+              <IconActionButton
+                icon={<XCircle className="w-3.5 h-3.5" />}
+                label={t.staffPortal.cancelPosBtn}
+                tone="danger"
+                onClick={() => setCancellingOrder(row)}
+              />
+            </div>
           );
         },
       },
@@ -280,9 +285,8 @@ export function StaffSalesReportView() {
         badge={t.staffPortal.salesBadge}
         badgeExtra={
           <div className="flex items-center gap-2 flex-wrap">
-            <RoleBadge role="STAFF" compact />
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-bold">
-              <Building2 className="w-3 h-3 text-[#F37021]" />
+            <RoleBadge role="STAFF" compact hideIcon />
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-semibold">
               {branchDisplayName}
             </span>
           </div>
@@ -375,21 +379,33 @@ export function StaffSalesReportView() {
           <button
             type="button"
             onClick={applyPresetToday}
-            className="h-8 px-3 rounded-lg bg-orange-50 text-[#F37021] hover:bg-orange-100 text-xs font-bold cursor-pointer"
+            className={`h-8 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              mode === 'SINGLE' && singleDate === todayYmd
+                ? 'bg-[#231812] text-white'
+                : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+            }`}
           >
             {t.staffPortal.salesPresetToday}
           </button>
           <button
             type="button"
             onClick={applyPreset7d}
-            className="h-8 px-3 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 text-xs font-bold cursor-pointer"
+            className={`h-8 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              mode === 'RANGE' && fromDate === getDaysAgoYmd(6) && toDate === todayYmd
+                ? 'bg-[#231812] text-white'
+                : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+            }`}
           >
             {t.staffPortal.salesPreset7d}
           </button>
           <button
             type="button"
             onClick={applyPresetMonth}
-            className="h-8 px-3 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 text-xs font-bold cursor-pointer"
+            className={`h-8 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              mode === 'RANGE' && fromDate === getMonthStartYmd() && toDate === todayYmd
+                ? 'bg-[#231812] text-white'
+                : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+            }`}
           >
             {t.staffPortal.salesPresetMonth}
           </button>
@@ -403,7 +419,7 @@ export function StaffSalesReportView() {
             <span>{t.staffPortal.salesTotalRevenue}</span>
             <Banknote className="w-4 h-4 text-[#F37021]" />
           </div>
-          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+          <p className="mt-2 text-2xl font-bold text-[#231812] tabular-nums">
             {formatCurrencyVND(summary?.totalRevenue ?? 0, locale)}
           </p>
           {report?.range && (
@@ -420,7 +436,7 @@ export function StaffSalesReportView() {
             <span>{t.staffPortal.salesTotalOrders}</span>
             <Receipt className="w-4 h-4 text-sky-600" />
           </div>
-          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+          <p className="mt-2 text-2xl font-bold text-[#231812] tabular-nums">
             {formatNumber(summary?.totalOrders ?? 0)}
           </p>
           <p className="mt-1 text-[11px] text-stone-400">
@@ -433,7 +449,7 @@ export function StaffSalesReportView() {
             <span>{t.staffPortal.salesTotalItems}</span>
             <Package className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="mt-2 text-2xl font-black text-[#231812] tabular-nums">
+          <p className="mt-2 text-2xl font-bold text-[#231812] tabular-nums">
             {formatNumber(summary?.totalItemsSold ?? 0)}
           </p>
           <p className="mt-1 text-[11px] text-stone-400">
@@ -451,7 +467,7 @@ export function StaffSalesReportView() {
             <span className="font-semibold text-emerald-700">
               {locale === 'en' ? 'Cash' : 'Tiền mặt'} ({cashBreakdown.orders})
             </span>
-            <span className="font-extrabold text-[#231812] tabular-nums">
+            <span className="font-semibold text-[#231812] tabular-nums">
               {formatCurrencyVND(cashBreakdown.revenue, locale)}
             </span>
           </div>
@@ -459,7 +475,7 @@ export function StaffSalesReportView() {
             <span className="font-semibold text-sky-700">
               {locale === 'en' ? 'Bank' : 'Chuyển khoản'} ({bankBreakdown.orders})
             </span>
-            <span className="font-extrabold text-[#231812] tabular-nums">
+            <span className="font-semibold text-[#231812] tabular-nums">
               {formatCurrencyVND(bankBreakdown.revenue, locale)}
             </span>
           </div>
@@ -487,7 +503,7 @@ export function StaffSalesReportView() {
       {posOrders.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm font-extrabold text-[#231812] flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-[#231812] flex items-center gap-2">
               <Receipt className="w-4 h-4 text-[#F37021]" />
               <span>
                 {t.staffPortal.salesOrdersTitle} ({formatNumber(posOrders.length)})
@@ -503,7 +519,7 @@ export function StaffSalesReportView() {
         </div>
       )}
 
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(cancellingOrder)}
         title={t.staffPortal.cancelPosConfirmTitle}
         subtitle={cancellingOrder?.orderCode}
