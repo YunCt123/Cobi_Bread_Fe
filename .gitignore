@@ -46,3 +46,6 @@ AGENTS.md
 /AGENTS.md
 AGENTS.md
 *.md
+
+# Living agent standards are tracked; prompt/progress md stay local
+!AGENTS.md
