@@ -573,6 +573,10 @@ export const en: Translations = {
     viewAllResults: 'View all matching results',
     popularKeywords: 'Popular searches:',
     escToClose: 'Press Esc to close',
+    suggestionsTitle: 'Suggested for you',
+    similarKeywords: 'Did you mean:',
+    popularCategories: 'Popular categories:',
+    recommendedProducts: 'Featured products:',
   },
   accountCenter: {
     eyebrow: 'Cobi Bread Customer Hub',

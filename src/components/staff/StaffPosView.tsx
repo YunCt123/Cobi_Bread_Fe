@@ -48,6 +48,7 @@ import { formatCurrencyVND, formatDateTime, formatNumber } from '@/utils/format'
 import { getOrderMoneyBreakdown } from '@/utils/orderBreakdown';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import type { Order, PosPaymentMethod, Product } from '@/types';
 
 type StockFilter = 'ALL' | 'IN_STOCK' | 'FRESH' | 'FROZEN';
@@ -59,6 +60,7 @@ export function StaffPosView() {
   const branchId = user?.branchId || '';
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [filter, setFilter] = useState<StockFilter>('IN_STOCK');
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>('CASH');
@@ -105,7 +107,7 @@ export function StaffPosView() {
   }, [productsData]);
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch;
     return products
       .filter((product) => {
         const qty = Number(availabilityMap[product.id] ?? 0);
@@ -127,7 +129,7 @@ export function StaffPosView() {
         if ((qa > 0) !== (qb > 0)) return qb - qa;
         return a.name.localeCompare(b.name);
       });
-  }, [products, availabilityMap, filter, search, locale]);
+  }, [products, availabilityMap, filter, debouncedSearch, locale]);
 
   const cartQtyByProduct = useMemo(() => {
     const map: Record<string, number> = {};

@@ -1,6 +1,7 @@
 'use client';
 
 import { getApiErrorMessage } from '@/utils/error';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import React, { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -68,7 +69,7 @@ export function AdminBranchesView() {
   const { t, locale } = useTranslation();
 
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [cityFilter, setCityFilter] = useState('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
@@ -87,11 +88,6 @@ export function AdminBranchesView() {
     mapUrl: '',
     isActive: true,
   });
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput.trim().toLowerCase()), 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;

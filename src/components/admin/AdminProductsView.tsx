@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
@@ -75,13 +76,22 @@ import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export function AdminProductsView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
   const queryClient = useQueryClient();
   const { user, isHydrated } = useAuthStore();
   const { t, locale } = useTranslation();
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
+  const debouncedSearch = useDebounce(searchInput.trim(), SEARCH_DEBOUNCE_MS);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedStorage, setSelectedStorage] = useState<'' | StorageType>('');
   const [page, setPage] = useState(1);
@@ -115,14 +125,6 @@ export function AdminProductsView() {
     proteinG: 6,
     fatG: 14,
   });
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -717,7 +719,10 @@ export function AdminProductsView() {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en' ? 'Search name or SKU...' : 'Tìm theo tên bánh hoặc mã SKU...'
                 }

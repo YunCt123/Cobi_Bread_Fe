@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Building2, Mail, Phone, Search, Users } from 'lucide-react';
 import { usersApi } from '@/services';
 import { useAuthStore } from '@/stores';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { getLocalizedBranchName, useTranslation } from '@/i18n';
 import {
   AdminListShell,
@@ -24,16 +25,17 @@ export function ManagerStaffView() {
   const { t, locale } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'LOCKED'>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   const { data: usersResponse, isLoading } = useQuery({
-    queryKey: ['manager-branch-staff', search, page, pageSize],
+    queryKey: ['manager-branch-staff', debouncedSearch, page, pageSize],
     queryFn: () =>
       usersApi.getAllPaged({
         role: 'STAFF',
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
         page,
         limit: pageSize,
       }),

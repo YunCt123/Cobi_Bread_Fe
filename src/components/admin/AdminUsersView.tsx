@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
@@ -65,7 +66,7 @@ export function AdminUsersView() {
       ? 'UNASSIGNED'
       : 'ALL';
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -82,14 +83,6 @@ export function AdminUsersView() {
     role: 'BRANCH_MANAGER',
     branchId: '',
   });
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -554,7 +547,10 @@ export function AdminUsersView() {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
                 }

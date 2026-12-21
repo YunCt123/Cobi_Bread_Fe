@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -62,28 +63,33 @@ const BUSINESS_TYPE_BADGE_STYLES: Record<BusinessType, string> = {
 
 export function AdminB2bRfqView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
   const queryClient = useQueryClient();
   const { user, isHydrated } = useAuthStore();
   const { t, locale } = useTranslation();
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | B2bRfqStatus>('ALL');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
+  const debouncedSearch = useDebounce(
+    searchInput.trim().toLowerCase(),
+    SEARCH_DEBOUNCE_MS
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedRfq, setSelectedRfq] = useState<B2bRfq | null>(null);
-  const [draftStatus, setDraftStatus] = useState<B2bRfqStatus>('NEW');
-  const [draftAdminNote, setDraftAdminNote] = useState('');
+  const [rawSelectedRfq, setSelectedRfq] = useState<B2bRfq | null>(null);
+  const [dismissedHighlight, setDismissedHighlight] = useState<string>('');
+  const [draftStatusOverride, setDraftStatusOverride] = useState<B2bRfqStatus | null>(null);
+  const [draftAdminNoteOverride, setDraftAdminNoteOverride] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [approveResult, setApproveResult] = useState<ApproveB2bRfqResponse | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -128,6 +134,27 @@ export function AdminB2bRfqView() {
     },
     { enabled: Boolean(isHydrated && user?.role === 'ADMIN') }
   );
+
+  const selectedRfq = useMemo(() => {
+    if (rawSelectedRfq) return rawSelectedRfq;
+    if (highlightParam && dismissedHighlight !== highlightParam) {
+      return (
+        rfqs.find(
+          (r) =>
+            r.id === highlightParam ||
+            (r.rfqCode && r.rfqCode.toLowerCase() === highlightParam.toLowerCase())
+        ) ?? null
+      );
+    }
+    return null;
+  }, [rawSelectedRfq, rfqs, highlightParam, dismissedHighlight]);
+
+  const draftStatus: B2bRfqStatus =
+    draftStatusOverride ?? selectedRfq?.status ?? 'NEW';
+  const draftAdminNote: string =
+    draftAdminNoteOverride ?? selectedRfq?.adminNote ?? '';
+  const setDraftStatus = (val: B2bRfqStatus) => setDraftStatusOverride(val);
+  const setDraftAdminNote = (val: string) => setDraftAdminNoteOverride(val);
 
   useEffect(() => {
     if (isError && error) {
@@ -220,14 +247,17 @@ export function AdminB2bRfqView() {
 
   const handleOpenDetail = (row: B2bRfq) => {
     setSelectedRfq(row);
-    setDraftStatus(row.status);
-    setDraftAdminNote(row.adminNote || '');
+    setDraftStatusOverride(row.status);
+    setDraftAdminNoteOverride(row.adminNote || '');
     setApproveResult(null);
   };
 
   const handleCloseDetail = () => {
     if (updatingId || approveMutation.isPending) return;
     setSelectedRfq(null);
+    setDraftStatusOverride(null);
+    setDraftAdminNoteOverride(null);
+    if (highlightParam) setDismissedHighlight(highlightParam);
     setApproveResult(null);
   };
 
@@ -460,7 +490,10 @@ export function AdminB2bRfqView() {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={t.b2bRfq.searchPlaceholder}
                 className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
               />

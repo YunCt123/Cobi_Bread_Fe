@@ -6,15 +6,17 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowRight, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
-import { useDebounce } from '@/hooks/useDebounce';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTranslation } from '@/hooks/useTranslation';
+import { categoriesApi } from '@/services/categoryService';
 import { productsApi } from '@/services/productService';
 import { useCartStore } from '@/stores/cart.store';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { formatCurrencyVND } from '@/utils/format';
 import { getLocalizedCategoryName, getLocalizedProductName } from '@/utils/localize';
+import { findSimilarKeywords } from '@/utils/searchSuggestions';
 import { getStorageBadge } from './ProductCard';
-import type { Product } from '@/types/product';
+import type { Category, Product } from '@/types/product';
 
 interface QuickSearchModalProps {
   open: boolean;
@@ -28,7 +30,7 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
   const { t, locale } = useTranslation();
   const { addItem } = useCartStore();
   const [query, setQuery] = useState('');
-  const debouncedQuery = useDebounce(query.trim(), 300);
+  const debouncedQuery = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
 
   useEffect(() => {
     if (!open) return;
@@ -51,9 +53,53 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
     staleTime: 30 * 1000,
   });
 
+  const suggestions: Product[] = productData?.data ?? [];
+  const hasNoMatches =
+    open && Boolean(debouncedQuery) && !isFetching && suggestions.length === 0;
+
+  // Live fallback catalog & categories strictly for empty-result suggestions (zero hard-coded products)
+  const { data: fallbackProductData } = useQuery({
+    queryKey: ['quick-search-fallback-products', locale],
+    queryFn: () =>
+      productsApi.getAll({
+        limit: 12,
+        lang: locale,
+      }),
+    enabled: hasNoMatches,
+    staleTime: 60 * 1000,
+  });
+
+  const { data: fallbackCategories = [] } = useQuery<Category[]>({
+    queryKey: ['quick-search-fallback-categories', locale],
+    queryFn: () => categoriesApi.getAll(locale),
+    enabled: hasNoMatches,
+    staleTime: 5 * 60 * 1000,
+  });
+
   if (!open) return null;
 
-  const suggestions: Product[] = productData?.data ?? [];
+  const fallbackProducts: Product[] = fallbackProductData?.data ?? [];
+  const recommendedProducts = fallbackProducts.slice(0, 4);
+  const popularCategories = fallbackCategories.slice(0, 6);
+  const similarKeywords = hasNoMatches
+    ? findSimilarKeywords(
+        debouncedQuery,
+        [
+          ...fallbackProducts.flatMap((p) => [
+            getLocalizedProductName(p, locale),
+            p.name,
+            p.nameEn || '',
+            p.sku,
+          ]),
+          ...fallbackCategories.flatMap((c) => [
+            getLocalizedCategoryName(c, locale),
+            c.name,
+            c.nameEn || '',
+          ]),
+        ],
+        4
+      )
+    : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,13 +220,103 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
               ))}
             </div>
           ) : suggestions.length === 0 ? (
-            <div className="py-10 text-center space-y-2">
-              <p className="font-display text-base font-bold text-[#231812]">
-                {t.quickSearch.noResultsTitle}
-              </p>
-              <p className="text-xs text-stone-500 max-w-sm mx-auto">
-                {t.quickSearch.noResultsDesc}
-              </p>
+            <div className="space-y-5 py-4">
+              <div className="text-center space-y-1.5">
+                <p className="font-display text-base font-bold text-[#231812]">
+                  {t.quickSearch.noResultsTitle}
+                </p>
+                <p className="text-xs text-stone-500 max-w-sm mx-auto">
+                  {t.quickSearch.noResultsDesc}
+                </p>
+              </div>
+
+              {(similarKeywords.length > 0 ||
+                popularCategories.length > 0 ||
+                recommendedProducts.length > 0) && (
+                <div className="border-t border-stone-100 pt-4 space-y-4">
+                  <p className="text-xs font-semibold text-[#231812]">
+                    {t.quickSearch.suggestionsTitle}
+                  </p>
+
+                  {similarKeywords.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-stone-500">
+                        {t.quickSearch.similarKeywords}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {similarKeywords.map((kw) => (
+                          <button
+                            key={kw}
+                            type="button"
+                            onClick={() => setQuery(kw)}
+                            className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-medium text-[#C2410C] hover:bg-orange-100 transition cursor-pointer"
+                          >
+                            {kw}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {popularCategories.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-stone-500">
+                        {t.quickSearch.popularCategories}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {popularCategories.map((cat) => (
+                          <Link
+                            key={cat.id}
+                            href={`/products?categorySlug=${encodeURIComponent(cat.slug)}`}
+                            onClick={onClose}
+                            className="rounded-full border border-stone-200 bg-[#FAF7F2] px-3 py-1 text-xs font-medium text-[#231812] hover:border-[#F37021] hover:text-[#F37021] transition"
+                          >
+                            {getLocalizedCategoryName(cat, locale)}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {recommendedProducts.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-medium text-stone-500">
+                        {t.quickSearch.recommendedProducts}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {recommendedProducts.map((product) => {
+                          const title = getLocalizedProductName(product, locale);
+                          const img = product.images?.[0] || BRAND_ASSETS.heroImage;
+                          return (
+                            <Link
+                              key={product.id}
+                              href={`/products/${product.slug}`}
+                              onClick={onClose}
+                              className="group flex items-center gap-3 rounded-2xl border border-stone-200/80 bg-white p-2.5 hover:border-[#F37021]/60 hover:bg-[#FAF7F2]/60 transition"
+                            >
+                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+                                <img
+                                  src={img}
+                                  alt={title}
+                                  className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-[#231812] group-hover:text-[#F37021] transition-colors">
+                                  {title}
+                                </p>
+                                <p className="text-xs font-semibold text-[#F37021] tabular-nums mt-0.5">
+                                  {formatCurrencyVND(product.price, locale)}
+                                </p>
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">

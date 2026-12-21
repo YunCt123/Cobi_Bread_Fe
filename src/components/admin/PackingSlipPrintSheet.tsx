@@ -75,7 +75,7 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
             <p className="text-[11px] font-bold tracking-widest uppercase text-stone-700">
               {t.packingSlip.subtitle}
             </p>
-            <h1 className="text-xl font-black tracking-tight mt-0.5">
+            <h1 className="text-xl font-bold tracking-tight mt-0.5">
               {t.packingSlip.title}
             </h1>
           </div>
@@ -83,7 +83,7 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
             <p className="text-[10px] uppercase tracking-wider text-stone-600">
               {t.packingSlip.orderCodeLabel}
             </p>
-            <p className="text-lg font-mono font-black">{orderCode}</p>
+            <p className="text-lg font-mono font-bold">{orderCode}</p>
             <p className="text-[10px] text-stone-600">
               {t.packingSlip.createdAtLabel}: {formatDateTime(createdAt, locale)}
             </p>
@@ -190,7 +190,7 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
                       <span className="text-stone-500">—</span>
                     )}
                   </td>
-                  <td className="py-2 px-2 border-r border-stone-300 text-center font-black text-[13px] tabular-nums">
+                  <td className="py-2 px-2 border-r border-stone-300 text-center font-bold text-[13px] tabular-nums">
                     {formatNumber(item.quantity)}
                   </td>
                   <td className="py-2 px-2 text-center">
@@ -240,7 +240,7 @@ export function PackingSlipPrintSheet({ order, slip }: PackingSlipPrintSheetProp
                 </strong>
               </div>
             )}
-            <div className="flex justify-between border-t border-stone-300 pt-1 text-[12px] font-black">
+            <div className="flex justify-between border-t border-stone-300 pt-1 text-[12px] font-bold">
               <span>{t.packingSlip.totalLabel}:</span>
               <span className="tabular-nums">
                 {formatCurrencyVND(moneyBreakdown.totalAmount, locale)}

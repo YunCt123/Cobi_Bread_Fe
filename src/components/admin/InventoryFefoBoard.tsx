@@ -3,7 +3,9 @@
 import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
@@ -98,8 +100,8 @@ function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
       hoursLeft: diffHours,
       label: locale === 'en' ? 'Expired' : 'Hết hạn',
       countdown: locale === 'en' ? 'Expired' : 'Đã hết hạn',
-      rowClass: 'bg-red-50/70 hover:bg-red-50 border-l-4 border-l-red-500',
-      badgeClass: 'bg-red-100 text-red-800 border-red-300',
+      rowClass: 'bg-red-50/35 hover:bg-red-50/55',
+      badgeClass: 'bg-red-50 text-red-700 border-red-200',
     };
   }
 
@@ -108,10 +110,10 @@ function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
     return {
       level: 'URGENT',
       hoursLeft: diffHours,
-      label: locale === 'en' ? 'Urgent (≤ 24h)' : 'Đỏ: Khẩn ≤ 24h',
+      label: locale === 'en' ? 'Urgent (≤ 24h)' : 'Khẩn ≤ 24h',
       countdown: locale === 'en' ? `${hrs}h left` : `Còn ~${hrs} giờ`,
-      rowClass: 'bg-red-50/60 hover:bg-red-50 border-l-4 border-l-red-500',
-      badgeClass: 'bg-red-100 text-red-800 border-red-300',
+      rowClass: 'bg-red-50/25 hover:bg-red-50/45',
+      badgeClass: 'bg-red-50 text-red-700 border-red-200',
     };
   }
 
@@ -120,10 +122,10 @@ function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
     return {
       level: 'WARNING',
       hoursLeft: diffHours,
-      label: locale === 'en' ? 'Near Expiry (≤ 48h)' : 'Vàng: Cận date ≤ 2 ngày',
+      label: locale === 'en' ? 'Near Expiry (≤ 48h)' : 'Cận date ≤ 2 ngày',
       countdown: locale === 'en' ? `${hrs}h left` : `Còn ~${hrs} giờ`,
-      rowClass: 'bg-amber-50/60 hover:bg-amber-50 border-l-4 border-l-amber-400',
-      badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+      rowClass: 'bg-amber-50/25 hover:bg-amber-50/45',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     };
   }
 
@@ -131,10 +133,10 @@ function getBatchFefoRisk(expiresAt: string, locale: 'vi' | 'en'): {
   return {
     level: 'HEALTHY',
     hoursLeft: diffHours,
-    label: locale === 'en' ? 'Good (> 48h)' : 'Xanh: Còn hạn tốt',
+    label: locale === 'en' ? 'Good (> 48h)' : 'Còn hạn tốt',
     countdown: locale === 'en' ? `${days}d left` : `Còn ${days} ngày`,
-    rowClass: 'bg-emerald-50/25 hover:bg-emerald-50/50 border-l-4 border-l-emerald-500',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    rowClass: 'hover:bg-stone-50/70',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   };
 }
 
@@ -151,6 +153,8 @@ export default function InventoryFefoBoard({
   defaultBranchId,
 }: InventoryFefoBoardProps) {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
   const { user } = useAuthStore();
   const { t, locale } = useTranslation();
 
@@ -160,8 +164,18 @@ export default function InventoryFefoBoard({
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
   const selectedBranchId = globalBranchId === 'ALL' ? '' : globalBranchId;
   const [quickTab, setQuickTab] = useState<QuickTab>('ALL');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
+  const debouncedSearch = useDebounce(
+    searchInput.trim().toLowerCase(),
+    SEARCH_DEBOUNCE_MS
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -177,14 +191,6 @@ export default function InventoryFefoBoard({
     manufacturedAt: '',
     expiresAt: '',
   });
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   // Fetch branches for Admin filter, branch badge & modal branch selector
   const { data: branches = [] } = useQuery<Branch[]>({
@@ -629,7 +635,10 @@ export default function InventoryFefoBoard({
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en'
                     ? 'Search batch code, product, SKU...'
@@ -650,23 +659,48 @@ export default function InventoryFefoBoard({
           keyExtractor={(batch) => batch.id}
           errorState={
             isError ? (
-              <div className="text-center text-xs text-red-600">
-                {locale === 'en'
-                  ? 'Failed to fetch batches from /inventory/batches.'
-                  : 'Không thể tải danh sách lô hàng từ /inventory/batches.'}
-              </div>
+              <EmptyState
+                icon={<AlertTriangle className="w-6 h-6 text-red-500" />}
+                title={
+                  locale === 'en'
+                    ? 'Unable to load inventory batches'
+                    : 'Không thể tải danh sách lô hàng'
+                }
+                description={
+                  locale === 'en'
+                    ? 'Please check your connection and try again.'
+                    : 'Vui lòng kiểm tra kết nối và thử lại.'
+                }
+                action={
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 text-xs font-semibold text-white transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{locale === 'en' ? 'Retry' : 'Thử lại'}</span>
+                  </button>
+                }
+              />
             ) : undefined
           }
           rowClassName={(batch) => {
+            const isHighlighted =
+              Boolean(highlightParam) &&
+              (batch.batchCode.toLowerCase() === highlightParam.toLowerCase() ||
+                batch.id === highlightParam);
+            if (isHighlighted) {
+              return 'bg-orange-50/70 ring-1 ring-inset ring-orange-300 transition-colors';
+            }
             const st: BatchStatus = batch.status ?? 'AVAILABLE';
             if (st === 'EXPIRED') {
-              return 'bg-red-50/80 hover:bg-red-50 border-l-4 border-l-red-600 transition-colors';
+              return 'bg-red-50/35 hover:bg-red-50/55 transition-colors';
             }
             if (st === 'DISPOSED') {
-              return 'bg-stone-50/80 hover:bg-stone-100/70 border-l-4 border-l-stone-400 text-stone-500 transition-colors';
+              return 'bg-stone-50/50 hover:bg-stone-100/50 text-stone-500 transition-colors';
             }
             if (st === 'IN_TRANSIT') {
-              return 'bg-sky-50/50 hover:bg-sky-50 border-l-4 border-l-sky-500 transition-colors';
+              return 'hover:bg-sky-50/40 transition-colors';
             }
             return `transition-colors ${getBatchFefoRisk(batch.expiresAt, locale).rowClass}`;
           }}

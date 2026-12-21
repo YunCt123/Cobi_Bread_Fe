@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -35,7 +35,7 @@ export function GlobalLoadingOverlay() {
   if (!mounted || !isVisible) return null;
 
   const displayMessage =
-    message || (locale === 'en' ? 'Processing...' : 'Đang xử lý...');
+    message || (locale === 'en' ? 'Processing...' : 'Äang xá»­ lÃ½...');
 
   return createPortal(
     <div
@@ -54,9 +54,9 @@ export function GlobalLoadingOverlay() {
         e.stopPropagation();
       }}
     >
-      <div className="flex flex-col items-center gap-3 rounded-2xl border border-stone-200/80 bg-white px-7 py-5 shadow-xl">
-        <Loader2 className="h-7 w-7 animate-spin text-[#F37021]" aria-hidden="true" />
-        <p className="text-sm font-medium text-[#231812] whitespace-nowrap">
+      <div className="flex flex-col items-center gap-4">
+        <Loader2 className="h-24 w-24 animate-spin text-[#F37021] drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)]" strokeWidth={2.25} aria-hidden="true" />
+        <p className="text-base font-semibold text-white whitespace-nowrap drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">
           {displayMessage}
         </p>
       </div>

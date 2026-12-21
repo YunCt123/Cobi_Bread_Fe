@@ -7,12 +7,14 @@ import {
   getOrderMoneyBreakdown,
 } from '@/utils/orderBreakdown';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import {
   ClipboardList,
   RefreshCw,
@@ -126,12 +128,24 @@ export default function OrdersManagementBoard({
   const managerBranchId = user?.branchId || undefined;
 
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
   const selectedBranchId = globalBranchId === 'ALL' ? '' : globalBranchId;
   const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
   const [selectedSource, setSelectedSource] = useState<'ALL' | OrderSource>('ALL');
   const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
+  const debouncedSearch = useDebounce(
+    searchInput.trim().toLowerCase(),
+    SEARCH_DEBOUNCE_MS
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -139,18 +153,11 @@ export default function OrdersManagementBoard({
   const [cancellingPosOrder, setCancellingPosOrder] = useState<Order | null>(null);
   const [confirmingPaymentOrder, setConfirmingPaymentOrder] = useState<Order | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [dismissedHighlight, setDismissedHighlight] = useState<string>('');
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
 
   // Track seen PENDING order IDs to fire Sonner toast when a new PENDING order arrives
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   // Fetch branches for branch assignment, branch badge & filter
   const { data: branches = [] } = useQuery<Branch[]>({
@@ -243,16 +250,18 @@ export default function OrdersManagementBoard({
 
   const orders = useMemo(() => {
     // STAFF: Backend strictly scopes to own POS orders — FE must not client-filter further
-    if (isStaffRole) {
-      return rawOrders;
-    }
-    if (isManagerRole && managerBranchId) {
-      return rawOrders.filter(
+    let list = rawOrders;
+    if (!isStaffRole && isManagerRole && managerBranchId) {
+      list = rawOrders.filter(
         (o) => !o.branchId || o.branchId === managerBranchId || o.branch?.id === managerBranchId
       );
     }
-    return rawOrders;
-  }, [rawOrders, isStaffRole, isManagerRole, managerBranchId]);
+    // Hide cancelled orders from default main list unless explicitly viewing Cancelled tab or searching
+    if (activeTab === 'ALL' && !debouncedSearch && !highlightParam) {
+      return list.filter((o) => o.status !== 'CANCELLED');
+    }
+    return list;
+  }, [rawOrders, isStaffRole, isManagerRole, managerBranchId, activeTab, debouncedSearch, highlightParam]);
 
   // Detect newly arrived PENDING orders on polling (BE trả pendingOrders trong meta)
   useEffect(() => {
@@ -274,13 +283,26 @@ export default function OrdersManagementBoard({
     });
   }, [ordersMeta, locale]);
 
-  const selectedOrder = useMemo(
-    () =>
-      rawSelectedOrder
-        ? orders.find((o) => o.id === rawSelectedOrder.id) ?? rawSelectedOrder
-        : null,
-    [orders, rawSelectedOrder]
-  );
+  const selectedOrder = useMemo(() => {
+    if (rawSelectedOrder) {
+      return orders.find((o) => o.id === rawSelectedOrder.id) ?? rawSelectedOrder;
+    }
+    if (highlightParam && dismissedHighlight !== highlightParam) {
+      return (
+        rawOrders.find(
+          (o) =>
+            o.id === highlightParam ||
+            o.orderCode.toLowerCase() === highlightParam.toLowerCase()
+        ) ?? null
+      );
+    }
+    return null;
+  }, [orders, rawOrders, rawSelectedOrder, highlightParam, dismissedHighlight]);
+
+  const closeOrderDrawer = () => {
+    setSelectedOrder(null);
+    if (highlightParam) setDismissedHighlight(highlightParam);
+  };
 
   useLockBodyScroll(Boolean(selectedOrder), orderDrawerRef);
 
@@ -416,13 +438,17 @@ export default function OrdersManagementBoard({
       cancelPosMutation.isPending
   );
 
+  const rawAllCount = ordersMeta?.statusCounts?.ALL ?? orders.length;
+  const cancelledCount = ordersMeta?.statusCounts?.CANCELLED_GROUP ?? 0;
   const tabCounts = {
-    ALL: ordersMeta?.statusCounts?.ALL ?? orders.length,
+    ALL: ordersMeta?.statusCounts
+      ? Math.max(0, rawAllCount - cancelledCount)
+      : orders.length,
     PENDING_GROUP: ordersMeta?.statusCounts?.PENDING_GROUP ?? 0,
     PREPARING_GROUP: ordersMeta?.statusCounts?.PREPARING_GROUP ?? 0,
     SHIPPING_GROUP: ordersMeta?.statusCounts?.SHIPPING_GROUP ?? 0,
     COMPLETED_GROUP: ordersMeta?.statusCounts?.COMPLETED_GROUP ?? 0,
-    CANCELLED_GROUP: ordersMeta?.statusCounts?.CANCELLED_GROUP ?? 0,
+    CANCELLED_GROUP: cancelledCount,
   };
 
   const filteredOrders = orders;
@@ -934,7 +960,7 @@ export default function OrdersManagementBoard({
               items={[
                 {
                   id: 'ALL',
-                  label: locale === 'en' ? 'All' : 'Tất cả',
+                  label: locale === 'en' ? 'Active' : 'Hoạt động',
                   count: tabCounts.ALL,
                 },
                 {
@@ -970,7 +996,10 @@ export default function OrdersManagementBoard({
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en'
                     ? 'Search order code, customer, phone...'
@@ -992,11 +1021,37 @@ export default function OrdersManagementBoard({
           loadingRows={5}
           errorState={
             isError ? (
-              <div className="text-center text-xs text-red-600">
-                {t.ordersPage.errorLoading}
-              </div>
+              <EmptyState
+                icon={<ClipboardList className="w-6 h-6 text-red-500" />}
+                title={t.ordersPage.errorLoading}
+                description={
+                  locale === 'en'
+                    ? 'Please check your connection and try again.'
+                    : 'Vui lòng kiểm tra kết nối và thử lại.'
+                }
+                action={
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 text-xs font-semibold text-white transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{locale === 'en' ? 'Retry' : 'Thử lại'}</span>
+                  </button>
+                }
+              />
             ) : undefined
           }
+          rowClassName={(order) => {
+            const isHighlighted =
+              Boolean(highlightParam) &&
+              (order.orderCode.toLowerCase() === highlightParam.toLowerCase() ||
+                order.id === highlightParam);
+            if (isHighlighted) {
+              return 'group bg-orange-50/70 ring-1 ring-inset ring-orange-300 transition-colors';
+            }
+            return 'group transition-colors hover:bg-stone-50/80';
+          }}
           emptyState={
             <EmptyState
               icon={<ClipboardList className="w-6 h-6" />}
@@ -1038,7 +1093,7 @@ export default function OrdersManagementBoard({
         >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-            onClick={() => setSelectedOrder(null)}
+            onClick={closeOrderDrawer}
           />
           <div
             ref={orderDrawerRef}
@@ -1089,7 +1144,7 @@ export default function OrdersManagementBoard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedOrder(null)}
+                  onClick={closeOrderDrawer}
                   className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -1098,22 +1153,66 @@ export default function OrdersManagementBoard({
             </div>
 
             {/* Drawer Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 text-xs">
+            <div className="portal-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 text-xs">
               {/* Timeline Progression */}
               <div className="space-y-2.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 block">
                   {locale === 'en' ? 'Fulfillment Timeline' : 'Tiến Trình Xử Lý Đơn Hàng'}
                 </span>
-                {selectedOrder.status === 'CANCELLED' ? (
-                  <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 font-bold flex items-center gap-2">
-                    <XCircle className="w-4 h-4" />
-                    <span>
-                      {locale === 'en'
-                        ? 'This order was cancelled and FEFO stock was restored.'
-                        : 'Đơn hàng đã bị hủy (tồn kho lô FEFO đã được hoàn lại).'}
-                    </span>
-                  </div>
-                ) : (
+                {selectedOrder.status === 'CANCELLED' ? (() => {
+                  const extra = selectedOrder as Order & {
+                    cancelReason?: string | null;
+                    cancelledBy?: string | { fullName?: string; email?: string } | null;
+                    cancelledByName?: string | null;
+                    cancelledAt?: string | null;
+                  };
+                  const actorName =
+                    extra.cancelledByName ||
+                    (typeof extra.cancelledBy === 'string'
+                      ? extra.cancelledBy
+                      : extra.cancelledBy?.fullName || extra.cancelledBy?.email) ||
+                    null;
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 space-y-1.5">
+                      <div className="font-semibold flex items-center gap-2">
+                        <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {locale === 'en'
+                            ? 'This order was cancelled and FEFO stock was restored.'
+                            : 'Đơn hàng đã bị hủy (tồn kho lô FEFO đã được hoàn lại).'}
+                        </span>
+                      </div>
+                      {(extra.cancelReason || actorName || extra.cancelledAt) && (
+                        <div className="pl-6 text-[11px] text-red-700/90 space-y-0.5">
+                          {extra.cancelReason && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Reason:' : 'Lý do hủy:'}
+                              </span>{' '}
+                              {extra.cancelReason}
+                            </p>
+                          )}
+                          {actorName && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Cancelled by:' : 'Người hủy:'}
+                              </span>{' '}
+                              {actorName}
+                            </p>
+                          )}
+                          {extra.cancelledAt && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Time:' : 'Thời điểm:'}
+                              </span>{' '}
+                              {formatDateTime(extra.cancelledAt, locale)}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <div className="grid grid-cols-5 gap-1.5">
                     {TIMELINE_STEPS.map((step, idx) => {
                       const currentIdx = TIMELINE_STEPS.indexOf(

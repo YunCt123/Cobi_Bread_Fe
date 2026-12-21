@@ -53,6 +53,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  buildPortalBatchLink,
+  buildPortalOrderLink,
+  buildPortalProductLink,
+} from '@/utils/portalDeepLinks';
+import {
   buildDashboardScopeQuery,
   formatDashboardScopeLabel,
   parseDashboardScope,
@@ -884,9 +889,13 @@ export function AdminDashboardView() {
             ) : (
               <ul className="divide-y divide-stone-100">
                 {recentOrders.map((o) => (
-                  <li key={o.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={o.id}>
+                    <Link
+                      href={buildPortalOrderLink('ADMIN', o.orderCode || o.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-orange-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="font-mono text-xs font-bold text-[#F37021] truncate">{o.orderCode}</p>
+                      <p className="font-mono text-xs font-semibold text-orange-600 truncate">{o.orderCode}</p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {o.customerName || '—'} · {o.branchName || '—'}
                       </p>
@@ -910,10 +919,11 @@ export function AdminDashboardView() {
                         className="px-2 py-0.5 text-[10px]"
                         label={t.ordersPage.statuses[o.status] ?? o.status}
                       />
-                      <span className="text-xs font-semibold text-[#231812] tabular-nums">
+                      <span className="text-xs font-semibold text-stone-900 tabular-nums">
                         {formatCurrencyVND(o.totalAmount)}
                       </span>
                     </div>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -940,46 +950,61 @@ export function AdminDashboardView() {
               <div className="portal-thin-scroll max-h-80 overflow-y-auto">
                 <ul className="divide-y divide-stone-100">
                 {alerts.expiredBatches.map((b) => (
-                  <li key={`exp-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`exp-${b.id}`}>
+                    <Link
+                      href={buildPortalBatchLink('ADMIN', b.batchCode || b.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-red-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-bold text-red-700 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-medium text-red-700 shrink-0">
                       {t.branchDashboard.expired}
                     </span>
+                    </Link>
                   </li>
                 ))}
                 {alerts.expiringSoonBatches.map((b) => (
-                  <li key={`soon-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`soon-${b.id}`}>
+                    <Link
+                      href={buildPortalBatchLink('ADMIN', b.batchCode || b.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-amber-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-800 shrink-0">
                       {t.branchDashboard.expiringSoon}
                     </span>
+                    </Link>
                   </li>
                 ))}
                 {(alerts.lowStockProducts ?? []).map((p) => (
-                  <li key={`low-${p.productId}-${p.branchId ?? ''}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`low-${p.productId}-${p.branchId ?? ''}`}>
+                    <Link
+                      href={buildPortalProductLink(p.sku || p.productId)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-orange-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {locale === 'en' && p.nameEn ? p.nameEn : p.name}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">{p.branchName || '—'}</p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] font-bold text-orange-800 shrink-0 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] font-medium text-orange-800 shrink-0 tabular-nums">
                       {t.branchDashboard.lowStock}: {formatNumber(p.availableQty)}
                     </span>
+                    </Link>
                   </li>
                 ))}
                 </ul>

@@ -2,7 +2,9 @@
 
 import { formatDateTime, isDateWithinDays } from '@/utils/format';
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { buildPortalOrderLink } from '@/utils/portalDeepLinks';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -33,6 +35,7 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { ordersApi, analyticsApi, usersApi } from '@/services';
 import { ORDER_STATUS_DOT_COLORS } from '@/constants/status';
 import { Order, OrderStatus, User } from '@/types';
@@ -53,6 +56,7 @@ export function ManagerReportsView() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [staffFilter, setStaffFilter] = useState<string>('ALL');
   const [searchInput, setSearchInput] = useState('');
+  const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -101,15 +105,14 @@ export function ManagerReportsView() {
     return orders.filter((o) => {
       if (!isDateWithinDays(o.createdAt, days)) return false;
       if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
-      if (!searchInput.trim()) return true;
-      const q = searchInput.trim().toLowerCase();
+      if (!debouncedSearch) return true;
       return `${o.orderCode} ${o.shippingAddress?.recipientName || ''} ${
         o.shippingAddress?.phone || ''
       } ${resolveOrderStaffName(o) || ''}`
         .toLowerCase()
-        .includes(q);
+        .includes(debouncedSearch);
     });
-  }, [orders, days, statusFilter, searchInput]);
+  }, [orders, days, statusFilter, debouncedSearch]);
 
   const { items: paginatedOrders, safePage } = useMemo(
     () => paginateItems(filteredOrders, page, pageSize),
@@ -124,7 +127,15 @@ export function ManagerReportsView() {
         className: 'whitespace-nowrap',
         render: (o) => (
           <div className="space-y-0.5">
-            <p className="font-mono text-xs font-bold text-[#F37021]">{o.orderCode}</p>
+            <Link
+              href={buildPortalOrderLink(
+                user?.role === 'ADMIN' ? 'ADMIN' : 'MANAGER',
+                o.orderCode || o.id
+              )}
+              className="font-mono text-xs font-semibold text-orange-600 hover:underline"
+            >
+              {o.orderCode}
+            </Link>
             <p className="text-[11px] font-mono text-stone-400">
               {formatDateTime(o.createdAt, locale)}
             </p>

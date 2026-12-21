@@ -25,6 +25,7 @@ import { getApiErrorMessage } from '@/utils/error';
 import { formatNumber } from '@/utils/format';
 import { REALTIME_EVENTS } from '@/lib/realtimeHelpers';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 
 export function AdminCategoriesView() {
@@ -34,7 +35,7 @@ export function AdminCategoriesView() {
   const { locale } = useTranslation();
 
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -47,14 +48,6 @@ export function AdminCategoriesView() {
     slug: '',
     displayOrder: 1,
   });
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -311,7 +304,10 @@ export function AdminCategoriesView() {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en' ? 'Search category name or slug...' : 'Tìm tên danh mục hoặc slug...'
                 }
