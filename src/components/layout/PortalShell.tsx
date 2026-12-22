@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { isBatchExpiringWithinHours } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
@@ -776,7 +776,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Header Bar */}
-        <header className="relative h-16 shrink-0 bg-white/95 backdrop-blur-md border-b border-black/5 z-[100] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="relative h-16 shrink-0 bg-white/95 backdrop-blur-md border-b border-black/5 z-40 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Left: Mobile Drawer Button + Dynamic Breadcrumb */}
           <div className="flex items-center gap-3 min-w-0">
             <button
