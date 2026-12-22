@@ -259,14 +259,14 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       toast.success(
         locale === 'en'
           ? `Confirmed order ${updated.orderCode}`
-          : `ÄÃ£ xÃ¡c nháº­n Ä‘Æ¡n ${updated.orderCode}`
+          : `Đã xác nhận đơn ${updated.orderCode}`
       );
     },
     onError: () => {
       toast.error(
         locale === 'en'
           ? 'Unable to confirm order from notification.'
-          : 'KhÃ´ng thá»ƒ xÃ¡c nháº­n Ä‘Æ¡n hÃ ng tá»« thÃ´ng bÃ¡o.'
+          : 'Không thể xác nhận đơn hàng từ thông báo.'
       );
     },
   });
@@ -292,7 +292,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       title:
         locale === 'en'
           ? `New Pending Order ${o.orderCode}`
-          : `ÄÆ¡n má»›i chá» duyá»‡t ${o.orderCode}`,
+          : `Đơn mới chờ duyệt ${o.orderCode}`,
       subtitle: `${o.shippingAddress?.recipientName || 'â€”'} â€¢ ${formatCurrencyVND(
         o.totalAmount,
         locale
@@ -309,10 +309,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       title:
         locale === 'en'
           ? `FEFO Alert: ${b.batchCode}`
-          : `LÃ´ cáº­n date: ${b.batchCode}`,
+          : `Lô cận date: ${b.batchCode}`,
       subtitle: `${
         b.product ? getLocalizedProductName(b.product, locale) : b.productId
-      } (${b.quantity} ${locale === 'en' ? 'left' : 'cÃ¡i'})`,
+      } (${b.quantity} ${locale === 'en' ? 'left' : 'cái'})`,
       href: buildPortalBatchLink(roleMode, b.batchCode || b.id),
       isRead: readNotifIds.includes(`batch:${b.id}`),
     }));
@@ -338,7 +338,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const handleLogout = () => {
     logout();
     toast.success(
-      locale === 'en' ? 'Signed out of Cobi Bread Portal' : 'ÄÃ£ Ä‘Äƒng xuáº¥t khá»i há»‡ thá»‘ng quáº£n trá»‹'
+      locale === 'en' ? 'Signed out of Cobi Bread Portal' : 'Đã đăng xuất khỏi hệ thống quản trị'
     );
     router.push('/login');
   };
@@ -347,16 +347,16 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
     if (roleMode === 'ADMIN') {
       return [
         {
-          groupLabel: locale === 'en' ? 'Monitoring & Operations' : 'GiÃ¡m SÃ¡t & Váº­n HÃ nh',
+          groupLabel: locale === 'en' ? 'Monitoring & Operations' : 'Giám Sát & Vận Hành',
           items: [
             {
-              label: locale === 'en' ? 'Overview Dashboard' : 'Tá»•ng Quan Há»‡ Thá»‘ng',
+              label: locale === 'en' ? 'Overview Dashboard' : 'Tổng Quan Hệ Thống',
               href: '/admin',
               icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
               exact: true,
             },
             {
-              label: locale === 'en' ? 'Orders' : 'ÄÆ¡n HÃ ng',
+              label: locale === 'en' ? 'Orders' : 'Đơn Hàng',
               href: '/admin/orders',
               icon: <ClipboardList className="w-4 h-4 shrink-0" />,
               badgeCount: pendingOrdersCount,
@@ -368,44 +368,44 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               icon: <QrCode className="w-4 h-4 shrink-0" />,
             },
             {
-              label: locale === 'en' ? 'FEFO Inventory' : 'Kho LÃ´ FEFO',
+              label: locale === 'en' ? 'FEFO Inventory' : 'Kho Lô FEFO',
               href: '/admin/inventory',
               icon: <Boxes className="w-4 h-4 shrink-0" />,
               badgeCount: expiringSoonBatchesCount,
               badgeTone: 'red',
             },
             {
-              label: locale === 'en' ? 'B2B Requests' : 'YÃªu Cáº§u B2B',
+              label: locale === 'en' ? 'B2B Requests' : 'Yêu Cầu B2B',
               href: '/admin/b2b-rfq',
               icon: <Briefcase className="w-4 h-4 shrink-0" />,
             },
             {
-              label: locale === 'en' ? 'Stock Reports' : 'BÃ¡o CÃ¡o Tá»“n Kho',
+              label: locale === 'en' ? 'Stock Reports' : 'Báo Cáo Tồn Kho',
               href: '/admin/stock-reports',
               icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
             },
           ],
         },
         {
-          groupLabel: locale === 'en' ? 'Catalog & Organization' : 'Danh Má»¥c & Tá»• Chá»©c',
+          groupLabel: locale === 'en' ? 'Catalog & Organization' : 'Danh Mục & Tổ Chức',
           items: [
             {
-              label: locale === 'en' ? 'Products' : 'Sáº£n Pháº©m BÃ¡nh',
+              label: locale === 'en' ? 'Products' : 'Sản Phẩm Bánh',
               href: '/admin/products',
               icon: <Package className="w-4 h-4 shrink-0" />,
             },
             {
-              label: locale === 'en' ? 'Categories' : 'Danh Má»¥c',
+              label: locale === 'en' ? 'Categories' : 'Danh Mục',
               href: '/admin/categories',
               icon: <Layers className="w-4 h-4 shrink-0" />,
             },
             {
-              label: locale === 'en' ? '5 Branches' : '5 Chi NhÃ¡nh',
+              label: locale === 'en' ? '5 Branches' : '5 Chi Nhánh',
               href: '/admin/branches',
               icon: <Store className="w-4 h-4 shrink-0" />,
             },
             {
-              label: locale === 'en' ? 'Users & Roles' : 'TÃ i Khoáº£n & PhÃ¢n Quyá»n',
+              label: locale === 'en' ? 'Users & Roles' : 'Tài Khoản & Phân Quyền',
               href: '/admin/users',
               icon: <Users className="w-4 h-4 shrink-0" />,
             },
@@ -449,16 +449,16 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
 
     return [
       {
-        groupLabel: locale === 'en' ? 'Branch Operations' : 'Váº­n HÃ nh Chi NhÃ¡nh',
+        groupLabel: locale === 'en' ? 'Branch Operations' : 'Vận Hành Chi Nhánh',
         items: [
           {
-            label: locale === 'en' ? 'Branch Dashboard' : 'Tá»•ng Quan Chi NhÃ¡nh',
+            label: locale === 'en' ? 'Branch Dashboard' : 'Tổng Quan Chi Nhánh',
             href: '/manager',
             icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
             exact: true,
           },
           {
-            label: locale === 'en' ? 'Branch Orders' : 'Xá»­ LÃ½ ÄÆ¡n HÃ ng',
+            label: locale === 'en' ? 'Branch Orders' : 'Xử Lý Đơn Hàng',
             href: '/manager/orders',
             icon: <ClipboardList className="w-4 h-4 shrink-0" />,
             badgeCount: pendingOrdersCount,
@@ -470,14 +470,14 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             icon: <QrCode className="w-4 h-4 shrink-0" />,
           },
           {
-            label: locale === 'en' ? 'FEFO Batch Stock' : 'Kho LÃ´ HÃ ng FEFO',
+            label: locale === 'en' ? 'FEFO Batch Stock' : 'Kho Lô Hàng FEFO',
             href: '/manager/inventory',
             icon: <Boxes className="w-4 h-4 shrink-0" />,
             badgeCount: expiringSoonBatchesCount,
             badgeTone: 'red',
           },
           {
-            label: locale === 'en' ? 'Staff Stock Reports' : 'BÃ¡o Tá»“n NhÃ¢n ViÃªn',
+            label: locale === 'en' ? 'Staff Stock Reports' : 'Báo Tồn Nhân Viên',
             href: '/manager/stock-reports',
             icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
           },
@@ -489,10 +489,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         ],
       },
       {
-        groupLabel: locale === 'en' ? 'Analytics & Export' : 'BÃ¡o CÃ¡o & Xuáº¥t Dá»¯ Liá»‡u',
+        groupLabel: locale === 'en' ? 'Analytics & Export' : 'Báo Cáo & Xuất Dữ Liệu',
         items: [
           {
-            label: locale === 'en' ? 'Performance & CSV' : 'BÃ¡o CÃ¡o & Xuáº¥t CSV',
+            label: locale === 'en' ? 'Performance & CSV' : 'Báo Cáo & Xuất CSV',
             href: '/manager/reports',
             icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
           },
@@ -507,7 +507,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
       roleMode === 'ADMIN'
         ? { label: 'HQ Admin Portal', href: '/admin' }
         : roleMode === 'STAFF'
-        ? { label: locale === 'en' ? 'Staff POS Portal' : 'Cá»•ng NhÃ¢n ViÃªn', href: '/staff' }
+        ? { label: locale === 'en' ? 'Staff POS Portal' : 'Cổng Nhân Viên', href: '/staff' }
         : { label: 'Branch Manager Portal', href: '/manager' };
 
     const activeItem = navGroups
@@ -525,7 +525,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               ? t.staffPortal.navPos
               : locale === 'en'
               ? 'Overview Dashboard'
-              : 'Báº£ng Äiá»u Khiá»ƒn Tá»•ng Quan',
+              : 'Bảng Điều Khiển Tổng Quan',
           href: base.href,
         },
       ];
@@ -569,12 +569,12 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                   {roleMode === 'ADMIN'
                     ? locale === 'en'
                       ? 'HQ ADMIN PORTAL'
-                      : 'QUáº¢N TRá»Š Há»† THá»NG'
+                      : 'QUẢN TRỊ HỆ THỐNG'
                     : roleMode === 'STAFF'
                     ? t.staffPortal.portalName
                     : locale === 'en'
                     ? 'BRANCH PORTAL'
-                    : 'QUáº¢N LÃ CHI NHÃNH'}
+                    : 'QUẢN LÝ CHI NHÁNH'}
                 </span>
               </div>
             )}
@@ -596,7 +596,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         {!compact && roleMode === 'ADMIN' && (
           <div className="px-3 pt-3 pb-2 border-b border-white/10 space-y-1.5">
             <p className="px-0.5 text-[10px] font-bold uppercase tracking-widest text-stone-400">
-              {locale === 'en' ? 'Branch Scope' : 'Pháº¡m vi chi nhÃ¡nh'}
+              {locale === 'en' ? 'Branch Scope' : 'Phạm vi chi nhánh'}
             </p>
             <div className={isGlobalAdminPage ? 'opacity-65' : undefined}>
               <Select
@@ -604,16 +604,16 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                 onValueChange={(val) => setGlobalBranchId(val)}
               >
                 <SelectTrigger
-                  aria-label={locale === 'en' ? 'Global branch scope' : 'Chá»n pháº¡m vi chi nhÃ¡nh'}
+                  aria-label={locale === 'en' ? 'Global branch scope' : 'Chọn phạm vi chi nhánh'}
                   className="h-9 bg-white/8 border-white/15 text-white hover:bg-white/12 focus:border-[#F37021] text-xs"
                 >
                   <SelectValue
-                    placeholder={locale === 'en' ? 'All branches' : 'Táº¥t cáº£ chi nhÃ¡nh'}
+                    placeholder={locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
                   />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">
-                    {locale === 'en' ? 'All branches' : 'Táº¥t cáº£ chi nhÃ¡nh'}
+                    {locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
                   </SelectItem>
                   {liveBranches.map((b) => (
                     <SelectItem key={b.id} value={b.id}>
@@ -627,7 +627,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               <p className="px-0.5 text-[10px] text-stone-400 leading-snug">
                 {locale === 'en'
                   ? 'This page applies system-wide.'
-                  : 'Trang nÃ y Ã¡p dá»¥ng toÃ n há»‡ thá»‘ng.'}
+                  : 'Trang này áp dụng toàn hệ thống.'}
               </p>
             )}
           </div>
@@ -636,7 +636,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         {!compact && roleMode !== 'ADMIN' && user?.branch && (
           <div className="px-3 pt-3 pb-2 border-b border-white/10">
             <p className="text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
-              {locale === 'en' ? 'Assigned Branch' : 'Chi nhÃ¡nh trá»±c thuá»™c'}
+              {locale === 'en' ? 'Assigned Branch' : 'Chi nhánh trực thuộc'}
             </p>
             <p className="text-xs font-semibold text-white truncate">
               {getLocalizedBranchName(user.branch, locale)}
@@ -713,7 +713,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             <div className="flex items-center gap-2.5">
               <Store className="w-4 h-4 text-[#F37021] shrink-0" />
               {!compact && (
-                <span>{locale === 'en' ? 'View Storefront' : 'Xem Trang BÃ¡n HÃ ng'}</span>
+                <span>{locale === 'en' ? 'View Storefront' : 'Xem Trang Bán Hàng'}</span>
               )}
             </div>
             {!compact && <ExternalLink className="w-3.5 h-3.5 text-stone-400" />}
@@ -730,7 +730,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               ) : (
                 <>
                   <ChevronLeft className="w-4 h-4" />
-                  <span>{locale === 'en' ? 'Collapse Sidebar' : 'Thu gá»n thanh bÃªn'}</span>
+                  <span>{locale === 'en' ? 'Collapse Sidebar' : 'Thu gọn thanh bên'}</span>
                 </>
               )}
             </button>
@@ -868,11 +868,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                     <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between gap-2 bg-stone-50">
                       <div className="min-w-0">
                         <span className="text-xs font-semibold text-stone-900 block">
-                          {locale === 'en' ? 'Realtime Alerts' : 'ThÃ´ng BÃ¡o Váº­n HÃ nh'}
+                          {locale === 'en' ? 'Realtime Alerts' : 'Thông Báo Vận Hành'}
                         </span>
                         <span className="text-[11px] font-medium text-orange-700 tabular-nums">
-                          {unreadNotifCount} {locale === 'en' ? 'unread' : 'chÆ°a Ä‘á»c'} /{' '}
-                          {totalNotifCount} {locale === 'en' ? 'total' : 'tá»•ng'}
+                          {unreadNotifCount} {locale === 'en' ? 'unread' : 'chÆ°a đọc'} /{' '}
+                          {totalNotifCount} {locale === 'en' ? 'total' : 'tổng'}
                         </span>
                       </div>
                       {unreadNotifCount > 0 && (
@@ -883,7 +883,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                           }
                           className="text-[11px] font-medium text-orange-700 hover:underline whitespace-nowrap cursor-pointer"
                         >
-                          {locale === 'en' ? 'Mark all read' : 'Äá»c táº¥t cáº£'}
+                          {locale === 'en' ? 'Mark all read' : 'Đọc tất cả'}
                         </button>
                       )}
                     </div>
@@ -949,7 +949,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                                     onClick={() => quickConfirmMutation.mutate(n.id)}
                                     className="rounded-md bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-medium text-orange-700 hover:bg-orange-100 transition cursor-pointer disabled:opacity-50"
                                   >
-                                    {locale === 'en' ? 'Confirm' : 'XÃ¡c nháº­n Ä‘Æ¡n'}
+                                    {locale === 'en' ? 'Confirm' : 'Xác nhận đơn'}
                                   </button>
                                 )}
                                 <Link
@@ -963,10 +963,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                                   {n.type === 'ORDER'
                                     ? locale === 'en'
                                       ? 'Open order'
-                                      : 'Má»Ÿ Ä‘Æ¡n'
+                                      : 'Mở đơn'
                                     : locale === 'en'
                                     ? 'View batch'
-                                    : 'Xem lÃ´'}
+                                    : 'Xem lô'}
                                 </Link>
                                 {!n.isRead && (
                                   <button
@@ -974,7 +974,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                                     onClick={() => markNotifsRead([n.notifId])}
                                     className="ml-auto text-[11px] text-stone-400 hover:text-stone-700 cursor-pointer"
                                   >
-                                    {locale === 'en' ? 'Mark read' : 'ÄÃ£ Ä‘á»c'}
+                                    {locale === 'en' ? 'Mark read' : 'Đã đọc'}
                                   </button>
                                 )}
                               </div>
@@ -987,7 +987,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                         <div className="p-8 text-center text-stone-400">
                           {locale === 'en'
                             ? 'All orders & FEFO batches are healthy.'
-                            : 'KhÃ´ng cÃ³ Ä‘Æ¡n chá» hay lÃ´ hÃ ng cáº­n date.'}
+                            : 'Không có đơn chờ hay lô hàng cận date.'}
                         </div>
                       )}
                     </div>
@@ -1001,7 +1001,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                         >
                           {locale === 'en'
                             ? `Show more (${remainingNotifCount} left)`
-                            : `Xem thÃªm (${remainingNotifCount} má»¥c)`}
+                            : `Xem thêm (${remainingNotifCount} mục)`}
                         </button>
                       </div>
                     )}
@@ -1069,7 +1069,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                       >
                         <Store className="w-4 h-4 text-[#F37021]" />
                         <span>
-                          {locale === 'en' ? 'Back to Storefront' : 'Vá» Trang Chá»§ BÃ¡n HÃ ng'}
+                          {locale === 'en' ? 'Back to Storefront' : 'Về Trang Chủ Bán Hàng'}
                         </span>
                       </Link>
                     </div>
@@ -1081,7 +1081,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                         className="w-full px-4 py-2 hover:bg-red-50 flex items-center gap-2.5 text-red-600 font-bold cursor-pointer"
                       >
                         <LogOut className="w-4 h-4" />
-                        <span>{locale === 'en' ? 'Sign Out' : 'ÄÄƒng Xuáº¥t'}</span>
+                        <span>{locale === 'en' ? 'Sign Out' : 'Đăng Xuất'}</span>
                       </button>
                     </div>
                   </div>
