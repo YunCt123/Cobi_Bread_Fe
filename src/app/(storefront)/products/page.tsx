@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +23,7 @@ import { Category, Product, StorageType } from '@/types';
 import { useBranchStore } from '@/stores/branch.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useMounted } from '@/hooks/useMounted';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { resolveProductStockFromSnapshot } from '@/utils/stock';
 import { getLocalizedRegionLabel } from '@/utils/location';
 import { REALTIME_EVENTS } from '@/lib/socket';
@@ -61,6 +62,20 @@ function ProductsContent() {
   const localSearch = searchDraft.base === searchParam ? searchDraft.value : searchParam;
   const setLocalSearch = (val: string) =>
     setSearchDraft({ base: searchParam, value: val });
+  const debouncedLocalSearch = useDebounce(localSearch.trim(), SEARCH_DEBOUNCE_MS);
+
+  useEffect(() => {
+    if (debouncedLocalSearch === searchParam) return;
+    const params = new URLSearchParams(searchParams.toString());
+    if (debouncedLocalSearch) {
+      params.set('search', debouncedLocalSearch);
+    } else {
+      params.delete('search');
+    }
+    params.delete('page');
+    const qs = params.toString();
+    router.replace(qs ? `/products?${qs}` : '/products', { scroll: false });
+  }, [debouncedLocalSearch, searchParam, searchParams, router]);
 
   const activeBranch = mounted ? selectedBranch : null;
 

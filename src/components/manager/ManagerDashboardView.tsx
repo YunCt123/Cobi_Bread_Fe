@@ -3,24 +3,27 @@
 import { formatNumber, formatCurrencyVND } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
+const ManagerRevenueAreaChart = dynamic(
+  () =>
+    import('@/components/manager/ManagerDashboardCharts').then(
+      (m) => m.ManagerRevenueAreaChart
+    ),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
+const ManagerStorageDonutChart = dynamic(
+  () =>
+    import('@/components/manager/ManagerDashboardCharts').then(
+      (m) => m.ManagerStorageDonutChart
+    ),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
 import {
   Store,
   DollarSign,
@@ -33,7 +36,7 @@ import {
   Boxes,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
-import { PortalPageHeader } from '@/components/common';
+import { PortalPageHeader, RankBadge } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, authApi, analyticsApi } from '@/services';
 import { Branch } from '@/types';
@@ -157,8 +160,7 @@ export function ManagerDashboardView() {
         <PortalPageHeader
           badge="BRANCH OPERATIONS CONSOLE"
           badgeExtra={
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#231812]">
-              <Store className="w-3.5 h-3.5 text-[#F37021]" />
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
               {branchName}
             </span>
           }
@@ -268,7 +270,7 @@ export function ManagerDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#231812] tabular-nums">
+                <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatCurrencyVND(kpis?.todayRevenue)}
                 </p>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
@@ -293,7 +295,7 @@ export function ManagerDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#F37021] tabular-nums">
+                <p className="text-xl font-bold text-[#F37021] tabular-nums">
                   {formatNumber(kpis?.pendingOrdersCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'orders' : 'đơn'}
@@ -320,7 +322,7 @@ export function ManagerDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#231812] tabular-nums">
+                <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatNumber(kpis?.shippingOrdersCount)}{' '}
                   <span className="text-xs font-semibold text-stone-500">
                     {locale === 'en' ? 'active' : 'đơn đang chạy'}
@@ -348,14 +350,14 @@ export function ManagerDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-red-600 tabular-nums">
+                <p className="text-xl font-bold text-red-600 tabular-nums">
                   {formatNumber(kpis?.expiringBatchesCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'near-expiry' : 'lô cận date'}
                   </span>
                 </p>
                 {Number(kpis?.expiredBatchesCount ?? 0) > 0 ? (
-                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200 text-[10px] font-extrabold tabular-nums">
+                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200 text-[10px] font-semibold tabular-nums">
                     {formatNumber(kpis?.expiredBatchesCount)}{' '}
                     {locale === 'en' ? 'expired awaiting disposal' : 'lô hết hạn chờ hủy'}
                   </span>
@@ -408,55 +410,7 @@ export function ManagerDashboardView() {
                   }
                 />
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={dailyRevenueSeries}
-                    margin={{ top: 10, right: 16, left: 4, bottom: 4 }}
-                  >
-                    <defs>
-                      <linearGradient id="branchRevGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.32} />
-                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke={DASHBOARD_CHART_COLORS.grid}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
-                      minTickGap={16}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={52}
-                      tickFormatter={formatCompactVndAxis}
-                    />
-                    <Tooltip
-                      content={
-                        <DashboardChartTooltip
-                          currencyKeys={['revenue', 'paidRevenue']}
-                          unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
-                        />
-                      }
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="revenue"
-                      name={locale === 'en' ? 'Revenue' : 'Doanh thu'}
-                      stroke={DASHBOARD_CHART_COLORS.primary}
-                      strokeWidth={2.5}
-                      activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
-                      fill="url(#branchRevGrad)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                <ManagerRevenueAreaChart data={dailyRevenueSeries} locale={locale} />
               )}
             </div>
           </div>
@@ -491,35 +445,7 @@ export function ManagerDashboardView() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                 <div className="sm:col-span-6 h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={storageBreakdownSeries}
-                        dataKey="revenue"
-                        nameKey={locale === 'en' ? 'labelEn' : 'labelVi'}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={80}
-                        paddingAngle={4}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      >
-                        {storageBreakdownSeries.map((entry, idx) => (
-                          <Cell
-                            key={entry.storageType}
-                            fill={
-                              STORAGE_DONUT_COLORS[entry.storageType] ||
-                              STORAGE_COLORS[idx % STORAGE_COLORS.length]
-                            }
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        content={<DashboardChartTooltip currencyKeys={['revenue']} />}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <ManagerStorageDonutChart data={storageBreakdownSeries} locale={locale} />
                 </div>
 
                 <div className="sm:col-span-6 space-y-3">
@@ -542,7 +468,7 @@ export function ManagerDashboardView() {
                         </span>
                       </span>
                       <div className="text-right shrink-0">
-                        <span className="font-extrabold text-[#231812] tabular-nums">
+                        <span className="font-semibold text-[#231812] tabular-nums">
                           {entry.percentage}%
                         </span>
                         <span className="block text-[10px] text-stone-500 tabular-nums">
@@ -582,21 +508,21 @@ export function ManagerDashboardView() {
                   : 'Chưa có sản phẩm bán ra từ đơn đã giao / đã thanh toán tại chi nhánh trong kỳ này.'}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="portal-thin-scroll overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
+                  <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-semibold border-b border-stone-200/70">
                     <tr>
-                      <th className="px-5 py-3">#</th>
-                      <th className="px-5 py-3">
+                      <th className="px-3.5 py-3 w-12 text-center">#</th>
+                      <th className="px-3.5 py-3">
                         {locale === 'en' ? 'Product' : 'Sản Phẩm'}
                       </th>
-                      <th className="px-5 py-3">
+                      <th className="px-3.5 py-3">
                         {locale === 'en' ? 'Storage' : 'Bảo Quản'}
                       </th>
-                      <th className="px-5 py-3 text-right">
+                      <th className="px-3.5 py-3 text-right">
                         {locale === 'en' ? 'Qty Sold' : 'SL Bán'}
                       </th>
-                      <th className="px-5 py-3 text-right">
+                      <th className="px-4 py-3 text-right">
                         {locale === 'en' ? 'Revenue' : 'Doanh Thu'}
                       </th>
                     </tr>
@@ -607,39 +533,28 @@ export function ManagerDashboardView() {
                       const soldQty = Number(prod.quantitySold ?? prod.unitsSold ?? 0);
                       return (
                         <tr key={prod.productId || idx} className="hover:bg-stone-50/70">
-                          <td className="px-5 py-3.5">
-                            <span
-                              className={`inline-flex items-center justify-center w-6 h-6 rounded-lg font-mono text-xs font-black ${
-                                idx === 0
-                                  ? 'bg-[#F37021] text-white'
-                                  : idx === 1
-                                  ? 'bg-[#231812] text-white'
-                                  : 'bg-stone-100 text-stone-600'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
+                          <td className="px-3.5 py-3 text-center">
+                            <RankBadge rank={idx + 1} />
                           </td>
-                          <td className="px-5 py-3.5">
-                            <p className="font-bold text-[#231812]">
+                          <td className="px-3.5 py-3">
+                            <p className="font-semibold text-[#231812]">
                               {locale === 'en' && prod.nameEn ? prod.nameEn : prod.name}
                             </p>
                             <span className="text-[11px] font-mono text-stone-400">
                               {prod.sku}
                             </span>
                           </td>
-                          <td className="px-5 py-3.5 whitespace-nowrap">
+                          <td className="px-3.5 py-3 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badge.className}`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${badge.className}`}
                             >
-                              {badge.icon}
                               {badge.shortLabel}
                             </span>
                           </td>
-                          <td className="px-5 py-3.5 text-right font-bold tabular-nums text-[#231812]">
+                          <td className="px-3.5 py-3 text-right font-semibold tabular-nums text-[#231812]">
                             {formatNumber(soldQty)}
                           </td>
-                          <td className="px-5 py-3.5 text-right font-black text-[#EA580C] tabular-nums">
+                          <td className="px-4 py-3 text-right font-semibold text-[#C2410C] tabular-nums whitespace-nowrap">
                             {formatCurrencyVND(prod?.revenue)}
                           </td>
                         </tr>

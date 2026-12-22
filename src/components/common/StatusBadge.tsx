@@ -1,9 +1,19 @@
 'use client';
 
-import { ORDER_STATUS_STYLES, ROLE_BADGE_STYLES, STORAGE_BADGE_STYLES } from '@/constants/status';
+import {
+  ACTIVE_STATUS_STYLES,
+  BATCH_STATUS_STYLES,
+  ORDER_SOURCE_BADGE_STYLES,
+  ORDER_STATUS_STYLES,
+  ROLE_BADGE_STYLES,
+  STOCK_REPORT_STATUS_STYLES,
+  STORAGE_BADGE_STYLES,
+} from '@/constants/status';
+import { B2B_RFQ_STATUS_BADGE_STYLES } from '@/constants/b2bRfq';
 import type { OrderStatus } from '@/types/order';
 import type { StorageType } from '@/types/product';
 import type { Role } from '@/types/auth';
+import type { B2bRfqStatus } from '@/types/b2b';
 import { cn } from '@/utils/cn';
 
 interface StorageBadgeLabels {
@@ -44,7 +54,16 @@ export function getStorageBadge(storageType: StorageType | string, t?: StorageBa
 }
 
 interface StatusBadgeProps {
-  variant?: 'order' | 'role' | 'storage' | 'custom';
+  variant?:
+    | 'order'
+    | 'role'
+    | 'storage'
+    | 'active'
+    | 'batch'
+    | 'stockReport'
+    | 'source'
+    | 'b2bRfq'
+    | 'custom';
   value: string;
   label?: string;
   className?: string;
@@ -59,12 +78,22 @@ export function StatusBadge({ variant = 'custom', value, label, className }: Sta
     colorClass = ROLE_BADGE_STYLES[value as Role];
   } else if (variant === 'storage' && value in STORAGE_BADGE_STYLES) {
     colorClass = STORAGE_BADGE_STYLES[value as StorageType];
+  } else if (variant === 'active' && value in ACTIVE_STATUS_STYLES) {
+    colorClass = ACTIVE_STATUS_STYLES[value as keyof typeof ACTIVE_STATUS_STYLES];
+  } else if (variant === 'batch' && value in BATCH_STATUS_STYLES) {
+    colorClass = BATCH_STATUS_STYLES[value as keyof typeof BATCH_STATUS_STYLES];
+  } else if (variant === 'stockReport' && value in STOCK_REPORT_STATUS_STYLES) {
+    colorClass = STOCK_REPORT_STATUS_STYLES[value as keyof typeof STOCK_REPORT_STATUS_STYLES];
+  } else if (variant === 'source' && value in ORDER_SOURCE_BADGE_STYLES) {
+    colorClass = ORDER_SOURCE_BADGE_STYLES[value as keyof typeof ORDER_SOURCE_BADGE_STYLES];
+  } else if (variant === 'b2bRfq' && value in B2B_RFQ_STATUS_BADGE_STYLES) {
+    colorClass = B2B_RFQ_STATUS_BADGE_STYLES[value as B2bRfqStatus];
   }
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
         colorClass,
         className
       )}

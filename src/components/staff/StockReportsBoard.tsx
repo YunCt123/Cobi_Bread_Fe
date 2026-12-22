@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import {
   Building2,
   CheckCheck,
@@ -14,18 +15,23 @@ import {
 import { toast } from 'sonner';
 import { branchesApi, inventoryApi, productsApi, staffApi } from '@/services';
 import { useAuthStore } from '@/stores';
+import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { getLocalizedBranchName, getLocalizedProductName, useTranslation } from '@/i18n';
 import {
   AdminListShell,
-  BranchSelect,
   EmptyState,
+  FilterPills,
+  IconActionButton,
   PortalDataTable,
-  PortalModal,
+  PortalDialog,
+  PortalSheet,
   PortalPageHeader,
   RoleBadge,
   TablePagination,
   type DataTableColumn,
 } from '@/components/common';
+import { STOCK_REPORT_STATUS_STYLES } from '@/constants/status';
+import { Separator } from '@/components/ui/separator';
 import { formatDateTime, formatNumber } from '@/utils/format';
 import {
   isStockReportOwner,
@@ -53,7 +59,8 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
   const userBranchId = user?.branchId || '';
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | StockReportStatus>('ALL');
-  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const branchFilter = mode === 'ADMIN' ? globalBranchId : 'ALL';
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -178,6 +185,8 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
       );
     },
   });
+
+  useTrackGlobalLoading(markReadMutation.isPending || createMutation.isPending);
 
   const updateDraft = (productId: string, patch: Partial<DraftRow>, defaultStock: number) => {
     setDrafts((prev) => {
@@ -321,13 +330,11 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
         className: 'whitespace-nowrap',
         render: (row) =>
           row.status === 'READ' ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-              <CheckCheck className="w-3.5 h-3.5" />
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${STOCK_REPORT_STATUS_STYLES.READ}`}>
               {t.staffPortal.stockStatusRead}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${STOCK_REPORT_STATUS_STYLES.NEW}`}>
               {t.staffPortal.stockStatusNew}
             </span>
           ),
@@ -335,27 +342,25 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
       {
         key: 'actions',
         header: t.staffPortal.stockColActions,
+        stickyRight: true,
+        headerClassName: 'text-right',
         className: 'whitespace-nowrap text-right',
         render: (row) => (
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <IconActionButton
+              icon={<Eye className="w-3.5 h-3.5" />}
+              label={locale === 'en' ? 'View report' : 'Xem chi tiết báo tồn'}
+              tone="neutral"
               onClick={() => setSelectedReport(row)}
-              className="h-8 px-2.5 rounded-lg border border-stone-200 bg-white text-xs font-bold text-stone-700 hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>{locale === 'en' ? 'View' : 'Xem'}</span>
-            </button>
+            />
             {mode !== 'STAFF' && row.status === 'NEW' && (
-              <button
-                type="button"
+              <IconActionButton
+                icon={<CheckCheck className="w-3.5 h-3.5" />}
+                label={t.staffPortal.stockMarkReadBtn}
+                tone="success"
                 disabled={markReadMutation.isPending}
                 onClick={() => markReadMutation.mutate(row.id)}
-                className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                <span>{t.staffPortal.stockMarkReadBtn}</span>
-              </button>
+              />
             )}
           </div>
         ),
@@ -377,9 +382,9 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
                 <RoleBadge
                   role={mode === 'STAFF' ? 'STAFF' : 'BRANCH_MANAGER'}
                   compact
+                  hideIcon
                 />
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-bold">
-                  <Building2 className="w-3 h-3 text-[#F37021]" />
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-semibold">
                   {branchDisplayName}
                 </span>
               </div>
@@ -403,46 +408,40 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
       }
       toolbar={
         <div className="bg-white rounded-2xl border border-black/5 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                { key: 'ALL', label: t.staffPortal.stockFilterAll },
-                { key: 'NEW', label: t.staffPortal.stockStatusNew },
-                { key: 'READ', label: t.staffPortal.stockStatusRead },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(tab.key);
-                  setPage(1);
-                }}
-                className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === tab.key
-                    ? 'bg-[#231812] text-white'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {mode === 'ADMIN' && (
-            <div className="w-full sm:w-64">
-              <BranchSelect
-                branches={branches}
-                value={branchFilter}
-                onValueChange={(val) => {
-                  setBranchFilter(val);
-                  setPage(1);
-                }}
-                allValue="ALL"
-                allLabel={locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
-              />
-            </div>
-          )}
+          <FilterPills<'ALL' | StockReportStatus>
+            value={statusFilter}
+            onChange={(next) => {
+              setStatusFilter(next);
+              setPage(1);
+            }}
+            items={[
+              {
+                id: 'ALL',
+                label: t.staffPortal.stockFilterAll,
+                count: statusFilter === 'ALL' ? meta.total : undefined,
+              },
+              {
+                id: 'NEW',
+                label: t.staffPortal.stockStatusNew,
+                count:
+                  statusFilter === 'NEW'
+                    ? meta.total
+                    : statusFilter === 'ALL'
+                    ? reports.filter((r) => r.status === 'NEW').length
+                    : undefined,
+              },
+              {
+                id: 'READ',
+                label: t.staffPortal.stockStatusRead,
+                count:
+                  statusFilter === 'READ'
+                    ? meta.total
+                    : statusFilter === 'ALL'
+                    ? reports.filter((r) => r.status === 'READ').length
+                    : undefined,
+              },
+            ]}
+          />
         </div>
       }
     >
@@ -476,8 +475,8 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
         }
       />
 
-      {/* Detail Modal */}
-      <PortalModal
+      {/* Detail Slide-Over Sheet (aligned with Order Detail drawer) */}
+      <PortalSheet
         open={Boolean(selectedReport)}
         onOpenChange={(open) => {
           if (!open) setSelectedReport(null);
@@ -486,14 +485,14 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
         description={
           selectedReport ? formatDateTime(selectedReport.createdAt, locale) : undefined
         }
-        icon={<ClipboardCheck className="w-4 h-4" />}
-        maxWidth="2xl"
+        maxWidth="xl"
+        isPending={markReadMutation.isPending}
         footer={
-          <div className="flex items-center justify-end gap-2.5 w-full">
+          <div className="flex items-center justify-end gap-2 w-full">
             <button
               type="button"
               onClick={() => setSelectedReport(null)}
-              className="h-10 px-4 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
+              className="h-9 px-4 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700 hover:bg-stone-50 cursor-pointer"
             >
               {locale === 'en' ? 'Close' : 'Đóng'}
             </button>
@@ -502,12 +501,10 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
                 type="button"
                 disabled={markReadMutation.isPending}
                 onClick={() => markReadMutation.mutate(selectedReport.id)}
-                className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="h-9 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                {markReadMutation.isPending ? (
+                {markReadMutation.isPending && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCheck className="w-3.5 h-3.5" />
                 )}
                 <span>{t.staffPortal.stockMarkReadBtn}</span>
               </button>
@@ -516,40 +513,32 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
         }
       >
         {selectedReport && (
-          <div className="space-y-4 text-xs sm:text-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-[#FAF7F2] border border-stone-200/70 p-3.5 text-xs">
+          <div className="space-y-5 text-xs sm:text-sm">
+            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3 text-xs">
               <div>
-                <p className="text-stone-400 font-semibold">
-                  {t.staffPortal.stockColBranch}
-                </p>
-                <p className="font-bold text-[#231812]">
+                <dt className="text-stone-500 mb-0.5">{t.staffPortal.stockColBranch}</dt>
+                <dd className="font-semibold text-[#231812]">
                   {selectedReport.branch
                     ? getLocalizedBranchName(selectedReport.branch, locale)
                     : selectedReport.branchId}
-                </p>
+                </dd>
               </div>
               <div>
-                <p className="text-stone-400 font-semibold">
-                  {t.staffPortal.stockColStaff}
-                </p>
-                <p className="font-bold text-[#231812]">
+                <dt className="text-stone-500 mb-0.5">{t.staffPortal.stockColStaff}</dt>
+                <dd className="font-semibold text-[#231812]">
                   {resolveStockReportReporterName(selectedReport) || '—'}
-                </p>
+                </dd>
                 {selectedReport.staff?.email && (
-                  <p className="text-[11px] text-stone-500">
-                    {selectedReport.staff.email}
-                  </p>
+                  <p className="text-[11px] text-stone-500">{selectedReport.staff.email}</p>
                 )}
               </div>
               <div>
-                <p className="text-stone-400 font-semibold">
-                  {t.staffPortal.stockColStatus}
-                </p>
-                <p className="font-bold text-[#231812]">
+                <dt className="text-stone-500 mb-0.5">{t.staffPortal.stockColStatus}</dt>
+                <dd className="font-semibold text-[#231812]">
                   {selectedReport.status === 'READ'
                     ? t.staffPortal.stockStatusRead
                     : t.staffPortal.stockStatusNew}
-                </p>
+                </dd>
                 {selectedReport.readAt && (
                   <p className="text-[11px] text-emerald-700">
                     {selectedReport.readBy?.fullName
@@ -559,78 +548,76 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
                   </p>
                 )}
               </div>
-            </div>
+            </dl>
 
             {selectedReport.note && (
-              <div className="rounded-xl border border-stone-200 bg-white p-3 text-xs">
-                <p className="text-[11px] font-bold uppercase text-stone-400 mb-1">
-                  {t.staffPortal.stockColNote}
-                </p>
-                <p className="text-[#231812] whitespace-pre-wrap">
-                  {selectedReport.note}
-                </p>
-              </div>
+              <>
+                <Separator />
+                <div className="text-xs space-y-1">
+                  <p className="font-semibold text-stone-500">{t.staffPortal.stockColNote}</p>
+                  <p className="text-[#231812] whitespace-pre-wrap">{selectedReport.note}</p>
+                </div>
+              </>
             )}
 
-            <div className="rounded-xl border border-stone-200 overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#F8F7F4] text-[11px] font-bold uppercase text-stone-500 border-b border-stone-200">
-                  <tr>
-                    <th className="px-3 py-2.5">
-                      {locale === 'en' ? 'Product / SKU' : 'Sản phẩm / SKU'}
-                    </th>
-                    <th className="px-3 py-2.5 text-right">
-                      {locale === 'en' ? 'Remaining' : 'Tồn thực tế'}
-                    </th>
-                    <th className="px-3 py-2.5 text-right">
-                      {locale === 'en' ? 'Restock Req' : 'Đề xuất nhập'}
-                    </th>
-                    <th className="px-3 py-2.5">
-                      {locale === 'en' ? 'Note' : 'Ghi chú'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {(selectedReport.items || []).map((item, idx) => (
-                    <tr key={item.id || `${item.productId}-${idx}`}>
-                      <td className="px-3 py-2.5">
-                        <p className="font-bold text-[#231812]">
-                          {item.product
-                            ? getLocalizedProductName(item.product, locale)
-                            : locale === 'en' && item.nameEn
-                            ? item.nameEn
-                            : item.name || item.productId}
+            <Separator />
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-[11px] font-semibold text-stone-500 border-b border-stone-200">
+                <tr>
+                  <th className="py-2 pr-2">
+                    {locale === 'en' ? 'Product / SKU' : 'Sản phẩm / SKU'}
+                  </th>
+                  <th className="py-2 px-2 text-right">
+                    {locale === 'en' ? 'Remaining' : 'Tồn thực tế'}
+                  </th>
+                  <th className="py-2 px-2 text-right">
+                    {locale === 'en' ? 'Restock Req' : 'Đề xuất nhập'}
+                  </th>
+                  <th className="py-2 pl-2">
+                    {locale === 'en' ? 'Note' : 'Ghi chú'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {(selectedReport.items || []).map((item, idx) => (
+                  <tr key={item.id || `${item.productId}-${idx}`}>
+                    <td className="py-2.5 pr-2">
+                      <p className="font-semibold text-[#231812]">
+                        {item.product
+                          ? getLocalizedProductName(item.product, locale)
+                          : locale === 'en' && item.nameEn
+                          ? item.nameEn
+                          : item.name || item.productId}
+                      </p>
+                      {(item.product?.sku || item.sku) && (
+                        <p className="text-[11px] font-mono text-stone-400">
+                          {item.product?.sku || item.sku}
                         </p>
-                        {(item.product?.sku || item.sku) && (
-                          <p className="text-[11px] font-mono text-stone-400">
-                            {item.product?.sku || item.sku}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">
-                        {formatNumber(item.remainingQty)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums text-[#F37021]">
-                        {item.restockQty != null ? `+${formatNumber(item.restockQty)}` : '—'}
-                      </td>
-                      <td className="px-3 py-2.5 text-stone-600">{item.note || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-semibold tabular-nums">
+                      {formatNumber(item.remainingQty)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-semibold tabular-nums text-[#F37021]">
+                      {item.restockQty != null ? `+${formatNumber(item.restockQty)}` : '—'}
+                    </td>
+                    <td className="py-2.5 pl-2 text-stone-600">{item.note || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-      </PortalModal>
+      </PortalSheet>
 
       {/* Create Stock Report Modal (STAFF only) */}
       {mode === 'STAFF' && (
-        <PortalModal
+        <PortalDialog
           open={createOpen}
           onOpenChange={setCreateOpen}
           title={t.staffPortal.stockModalTitle}
           description={t.staffPortal.stockModalDesc}
-          icon={<ClipboardCheck className="w-4 h-4" />}
           maxWidth="3xl"
           submitLabel={
             locale === 'en'
@@ -774,7 +761,7 @@ export function StockReportsBoard({ mode }: StockReportsBoardProps) {
               />
             </div>
           </div>
-        </PortalModal>
+        </PortalDialog>
       )}
     </AdminListShell>
   );

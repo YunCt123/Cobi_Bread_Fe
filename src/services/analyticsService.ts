@@ -259,6 +259,46 @@ export interface AdminOverviewQueryParams {
   source?: AnalyticsRevenueSource;
 }
 
+export function computeSharePercentages(
+  items: ReadonlyArray<{ revenue: number; percentage?: number | null }>
+): number[] {
+  if (items.length === 0) return [];
+
+  const hasProvided = items.some((item) => Number(item.percentage ?? 0) > 0);
+  if (hasProvided) {
+    return items.map((item) => Math.max(0, Number(item.percentage ?? 0)));
+  }
+
+  const totalRevenue = items.reduce(
+    (sum, item) => sum + (Number.isFinite(item.revenue) && item.revenue > 0 ? item.revenue : 0),
+    0
+  );
+  if (totalRevenue <= 0) {
+    return items.map(() => 0);
+  }
+
+  // Largest-remainder rounding to 1 decimal place so non-empty shares sum to 100.0%
+  const rawTenths = items.map((item) => {
+    const val = Number.isFinite(item.revenue) && item.revenue > 0 ? item.revenue : 0;
+    return (val / totalRevenue) * 1000;
+  });
+  const floored = rawTenths.map((v) => Math.floor(v));
+  let remainder = 1000 - floored.reduce((a, b) => a + b, 0);
+
+  const order = rawTenths
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+
+  for (let i = 0; i < order.length && remainder > 0; i += 1) {
+    if (rawTenths[order[i].idx] > 0) {
+      floored[order[i].idx] += 1;
+      remainder -= 1;
+    }
+  }
+
+  return floored.map((v) => Number((v / 10).toFixed(1)));
+}
+
 export const analyticsService = {
   trackVisit: async (payload: {
     path: string;
@@ -342,7 +382,7 @@ export const analyticsService = {
       orders: toSafeNum(rb.orders ?? rb.ordersCount ?? rb.orderCount, 0),
     }));
 
-    const categoryRevenue = asRecordArray(
+    const rawCategoryItems = asRecordArray(
       raw.categoryBreakdown ?? raw.categoryRevenue
     ).map((rc) => ({
       categoryId: String(rc.categoryId ?? rc.id ?? rc.name ?? ''),
@@ -350,6 +390,11 @@ export const analyticsService = {
       nameEn: typeof rc.nameEn === 'string' ? rc.nameEn : null,
       revenue: toSafeNum(rc.revenue ?? rc.totalRevenue, 0),
       percentage: toSafeNum(rc.percentage ?? rc.share, 0),
+    }));
+    const categoryPercentages = computeSharePercentages(rawCategoryItems);
+    const categoryRevenue = rawCategoryItems.map((item, idx) => ({
+      ...item,
+      percentage: categoryPercentages[idx] ?? 0,
     }));
 
     const topProducts = mapTopProducts(asRecordArray(raw.topProducts));
@@ -466,13 +511,18 @@ export const analyticsService = {
       asRecordArray(raw.revenueSeries ?? raw.dailyRevenue ?? raw.revenueByDay)
     );
 
-    const storageBreakdown = asRecordArray(raw.storageBreakdown).map((rs) => ({
+    const rawStorageItems = asRecordArray(raw.storageBreakdown).map((rs) => ({
       storageType: (rs.storageType as StorageType) || 'FRESH',
       labelVi: String(rs.labelVi ?? rs.storageType ?? ''),
       labelEn: String(rs.labelEn ?? rs.storageType ?? ''),
       revenue: toSafeNum(rs.revenue, 0),
       units: toSafeNum(rs.units ?? rs.quantity, 0),
       percentage: toSafeNum(rs.percentage, 0),
+    }));
+    const storagePercentages = computeSharePercentages(rawStorageItems);
+    const storageBreakdown = rawStorageItems.map((item, idx) => ({
+      ...item,
+      percentage: storagePercentages[idx] ?? 0,
     }));
 
     const topProducts = mapTopProducts(asRecordArray(raw.topProducts));

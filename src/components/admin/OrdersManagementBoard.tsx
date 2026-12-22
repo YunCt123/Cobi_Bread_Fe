@@ -7,10 +7,14 @@ import {
   getOrderMoneyBreakdown,
 } from '@/utils/orderBreakdown';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import {
   ClipboardList,
   RefreshCw,
@@ -37,9 +41,19 @@ import {
 } from 'lucide-react';
 import { branchesApi, inventoryApi, ordersApi, staffApi, usersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
+import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { Branch, Order, OrderPackingSlip, OrderSource, OrderStatus, User } from '@/types';
-import { PackingSlipPrintSheet } from '@/components/admin/PackingSlipPrintSheet';
-import { ConfirmManualPaymentModal } from '@/components/admin/ConfirmManualPaymentModal';
+const PackingSlipPrintSheet = dynamic(
+  () => import('@/components/admin/PackingSlipPrintSheet').then((m) => m.PackingSlipPrintSheet),
+  { ssr: false }
+);
+const ConfirmManualPaymentModal = dynamic(
+  () =>
+    import('@/components/admin/ConfirmManualPaymentModal').then(
+      (m) => m.ConfirmManualPaymentModal
+    ),
+  { ssr: false }
+);
 import { sanitizeAvailableQty } from '@/utils/stock';
 import { canRoleConfirmManualPayment } from '@/utils/vietQr';
 import { resolveOrderSource } from '@/utils/b2bPricing';
@@ -48,11 +62,17 @@ import {
   isPosOrder,
   resolveOrderStaffName,
 } from '@/utils/posPermissions';
+import {
+  ORDER_SOURCE_BADGE_STYLES,
+  ORDER_STATUS_STYLES,
+} from '@/constants/status';
 import { formatVND } from '@/components/storefront/ProductCard';
 import {
   AdminListShell,
   BranchSelect,
-  ConfirmDialog,
+  FilterPills,
+  IconActionButton,
+  PortalAlertDialog,
   PortalDataTable,
   PortalPageHeader,
   TablePagination,
@@ -84,15 +104,7 @@ interface OrdersManagementBoardProps {
 
 type OrderTabGroup = 'ALL' | 'PENDING_GROUP' | 'PREPARING_GROUP' | 'SHIPPING_GROUP' | 'COMPLETED_GROUP' | 'CANCELLED_GROUP';
 
-const STATUS_STYLE: Record<OrderStatus, string> = {
-  PENDING: 'bg-amber-50 text-amber-800 border-amber-200',
-  PAID: 'bg-sky-50 text-sky-800 border-sky-200',
-  CONFIRMED: 'bg-blue-50 text-blue-800 border-blue-200',
-  PROCESSING: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  SHIPPING: 'bg-orange-50 text-orange-800 border-orange-200',
-  DELIVERED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  CANCELLED: 'bg-red-50 text-red-700 border-red-200',
-};
+const STATUS_STYLE: Record<OrderStatus, string> = ORDER_STATUS_STYLES;
 
 const TIMELINE_STEPS: OrderStatus[] = [
   'PENDING',
@@ -115,12 +127,25 @@ export default function OrdersManagementBoard({
     isStaffRole || mode === 'MANAGER' || user?.role === 'BRANCH_MANAGER';
   const managerBranchId = user?.branchId || undefined;
 
-  const [selectedBranchId, setSelectedBranchId] = useState<string>('');
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
+  const selectedBranchId = globalBranchId === 'ALL' ? '' : globalBranchId;
   const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
   const [selectedSource, setSelectedSource] = useState<'ALL' | OrderSource>('ALL');
   const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
+  const debouncedSearch = useDebounce(
+    searchInput.trim().toLowerCase(),
+    SEARCH_DEBOUNCE_MS
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -128,18 +153,11 @@ export default function OrdersManagementBoard({
   const [cancellingPosOrder, setCancellingPosOrder] = useState<Order | null>(null);
   const [confirmingPaymentOrder, setConfirmingPaymentOrder] = useState<Order | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [dismissedHighlight, setDismissedHighlight] = useState<string>('');
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
 
   // Track seen PENDING order IDs to fire Sonner toast when a new PENDING order arrives
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   // Fetch branches for branch assignment, branch badge & filter
   const { data: branches = [] } = useQuery<Branch[]>({
@@ -232,16 +250,18 @@ export default function OrdersManagementBoard({
 
   const orders = useMemo(() => {
     // STAFF: Backend strictly scopes to own POS orders — FE must not client-filter further
-    if (isStaffRole) {
-      return rawOrders;
-    }
-    if (isManagerRole && managerBranchId) {
-      return rawOrders.filter(
+    let list = rawOrders;
+    if (!isStaffRole && isManagerRole && managerBranchId) {
+      list = rawOrders.filter(
         (o) => !o.branchId || o.branchId === managerBranchId || o.branch?.id === managerBranchId
       );
     }
-    return rawOrders;
-  }, [rawOrders, isStaffRole, isManagerRole, managerBranchId]);
+    // Hide cancelled orders from default main list unless explicitly viewing Cancelled tab or searching
+    if (activeTab === 'ALL' && !debouncedSearch && !highlightParam) {
+      return list.filter((o) => o.status !== 'CANCELLED');
+    }
+    return list;
+  }, [rawOrders, isStaffRole, isManagerRole, managerBranchId, activeTab, debouncedSearch, highlightParam]);
 
   // Detect newly arrived PENDING orders on polling (BE trả pendingOrders trong meta)
   useEffect(() => {
@@ -263,13 +283,26 @@ export default function OrdersManagementBoard({
     });
   }, [ordersMeta, locale]);
 
-  const selectedOrder = useMemo(
-    () =>
-      rawSelectedOrder
-        ? orders.find((o) => o.id === rawSelectedOrder.id) ?? rawSelectedOrder
-        : null,
-    [orders, rawSelectedOrder]
-  );
+  const selectedOrder = useMemo(() => {
+    if (rawSelectedOrder) {
+      return orders.find((o) => o.id === rawSelectedOrder.id) ?? rawSelectedOrder;
+    }
+    if (highlightParam && dismissedHighlight !== highlightParam) {
+      return (
+        rawOrders.find(
+          (o) =>
+            o.id === highlightParam ||
+            o.orderCode.toLowerCase() === highlightParam.toLowerCase()
+        ) ?? null
+      );
+    }
+    return null;
+  }, [orders, rawOrders, rawSelectedOrder, highlightParam, dismissedHighlight]);
+
+  const closeOrderDrawer = () => {
+    setSelectedOrder(null);
+    if (highlightParam) setDismissedHighlight(highlightParam);
+  };
 
   useLockBodyScroll(Boolean(selectedOrder), orderDrawerRef);
 
@@ -399,13 +432,23 @@ export default function OrdersManagementBoard({
     },
   });
 
+  useTrackGlobalLoading(
+    updateStatusMutation.isPending ||
+      assignBranchMutation.isPending ||
+      cancelPosMutation.isPending
+  );
+
+  const rawAllCount = ordersMeta?.statusCounts?.ALL ?? orders.length;
+  const cancelledCount = ordersMeta?.statusCounts?.CANCELLED_GROUP ?? 0;
   const tabCounts = {
-    ALL: ordersMeta?.statusCounts?.ALL ?? orders.length,
+    ALL: ordersMeta?.statusCounts
+      ? Math.max(0, rawAllCount - cancelledCount)
+      : orders.length,
     PENDING_GROUP: ordersMeta?.statusCounts?.PENDING_GROUP ?? 0,
     PREPARING_GROUP: ordersMeta?.statusCounts?.PREPARING_GROUP ?? 0,
     SHIPPING_GROUP: ordersMeta?.statusCounts?.SHIPPING_GROUP ?? 0,
     COMPLETED_GROUP: ordersMeta?.statusCounts?.COMPLETED_GROUP ?? 0,
-    CANCELLED_GROUP: ordersMeta?.statusCounts?.CANCELLED_GROUP ?? 0,
+    CANCELLED_GROUP: cancelledCount,
   };
 
   const filteredOrders = orders;
@@ -499,26 +542,17 @@ export default function OrdersManagementBoard({
 
   const renderOrderSourceBadge = (order: Order) => {
     const src = resolveOrderSource(order);
-    if (src === 'B2B') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-extrabold whitespace-nowrap">
-          <Briefcase className="w-3 h-3 shrink-0" aria-hidden="true" />
-          <span>{t.b2bRevenue.sourceB2b}</span>
-        </span>
-      );
-    }
-    if (src === 'POS') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-bold whitespace-nowrap">
-          <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
-          <span>{t.b2bRevenue.sourcePos}</span>
-        </span>
-      );
-    }
+    const label =
+      src === 'B2B'
+        ? t.b2bRevenue.sourceB2b
+        : src === 'POS'
+        ? t.b2bRevenue.sourcePos
+        : t.b2bRevenue.sourceRetail;
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-[#C2410C] border border-orange-200 text-[11px] font-bold whitespace-nowrap">
-        <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
-        <span>{t.b2bRevenue.sourceRetail}</span>
+      <span
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${ORDER_SOURCE_BADGE_STYLES[src]}`}
+      >
+        {label}
       </span>
     );
   };
@@ -526,29 +560,25 @@ export default function OrdersManagementBoard({
   const orderColumns: DataTableColumn<Order>[] = [
     {
       key: 'orderCode',
-      header: locale === 'en' ? 'Order Code' : 'Mã Đơn',
+      header: locale === 'en' ? 'Order' : 'Đơn Hàng',
       className: 'whitespace-nowrap',
       render: (order) => (
-        <>
-          <button
-            type="button"
-            onClick={() => setSelectedOrder(order)}
-            className="font-mono text-xs font-bold text-[#F37021] hover:underline block cursor-pointer"
-          >
-            {order.orderCode}
-          </button>
-          <span className="text-[11px] text-stone-400 flex items-center gap-1 mt-0.5">
-            <Clock className="w-3 h-3" />
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedOrder(order)}
+              className="font-mono text-xs font-bold text-[#F37021] hover:underline cursor-pointer"
+            >
+              {order.orderCode}
+            </button>
+            {renderOrderSourceBadge(order)}
+          </div>
+          <span className="text-[11px] text-stone-400 block">
             {formatDateTime(order.createdAt, locale)}
           </span>
-        </>
+        </div>
       ),
-    },
-    {
-      key: 'source',
-      header: t.b2bRevenue.orderColSource,
-      className: 'whitespace-nowrap',
-      render: (order) => renderOrderSourceBadge(order),
     },
     {
       key: 'customer',
@@ -568,82 +598,71 @@ export default function OrdersManagementBoard({
       ),
     },
     {
-      key: 'staff',
-      header: t.staffPortal.staffColLabel,
-      className: 'whitespace-nowrap text-xs',
-      render: (order) => {
-        const staffName = resolveOrderStaffName(order);
-        if (!staffName) {
-          return <span className="text-stone-400">—</span>;
-        }
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold">
-            <UserIcon className="w-3 h-3 text-teal-600 shrink-0" aria-hidden="true" />
-            <span className="max-w-[140px] truncate" title={staffName}>
-              {staffName}
-            </span>
-          </span>
-        );
-      },
-    },
-    {
       key: 'branch',
-      header: locale === 'en' ? 'Fulfillment Branch' : 'Chi Nhánh Xử Lý',
+      header: locale === 'en' ? 'Branch & Staff' : 'Chi Nhánh & NV',
       className: 'whitespace-nowrap text-xs',
       render: (order) => {
         const isUpdating = updatingOrderId === order.id;
-        return !order.branchId && !order.branch ? (
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-              <Store className="w-3 h-3 text-amber-600" />
-              {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
-            </span>
-            {!isStaffRole && (
-              <BranchSelect
-                className="w-48"
-                triggerClassName="h-8 border-amber-300 text-[11px]"
-                ariaLabel="Assign branch"
-                disabled={isUpdating}
-                value=""
-                placeholder={
-                  locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
-                }
-                onValueChange={(val) => {
-                  if (val) {
-                    assignBranchMutation.mutate({ orderId: order.id, branchId: val });
-                  }
-                }}
-                branches={branches}
-              />
-            )}
-          </div>
-        ) : (
+        const staffName = resolveOrderStaffName(order);
+        return (
           <div className="space-y-1">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#231812]">
-              <Store className="w-3.5 h-3.5 text-[#F37021]" />
-              {order.branch
-                ? getLocalizedBranchName(order.branch, locale)
-                : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
-            </span>
-            {!isManagerRole &&
-              (order.status === 'PENDING' || order.status === 'PAID') && (
-                <BranchSelect
-                  className="w-48"
-                  triggerClassName="h-8 bg-[#F8F7F4] text-[11px] font-medium"
-                  ariaLabel="Reassign branch"
-                  disabled={isUpdating}
-                  value={order.branchId || order.branch?.id || ''}
-                  onValueChange={(val) => {
-                    if (val && val !== order.branchId) {
-                      assignBranchMutation.mutate({
-                        orderId: order.id,
-                        branchId: val,
-                      });
+            {!order.branchId && !order.branch ? (
+              <div className="space-y-1">
+                <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                  {locale === 'en' ? 'Unassigned' : 'Chưa điều phối'}
+                </span>
+                {!isStaffRole && (
+                  <BranchSelect
+                    className="w-44"
+                    triggerClassName="h-8 border-amber-300 text-[11px]"
+                    ariaLabel="Assign branch"
+                    disabled={isUpdating}
+                    value=""
+                    placeholder={
+                      locale === 'en' ? '+ Assign branch...' : '+ Gán chi nhánh...'
                     }
-                  }}
-                  branches={branches}
-                />
-              )}
+                    onValueChange={(val) => {
+                      if (val) {
+                        assignBranchMutation.mutate({ orderId: order.id, branchId: val });
+                      }
+                    }}
+                    branches={branches}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <span className="font-semibold text-[#231812] block">
+                  {order.branch
+                    ? getLocalizedBranchName(order.branch, locale)
+                    : branches.find((b) => b.id === order.branchId)?.name || 'Cobi Bread'}
+                </span>
+                {!isManagerRole &&
+                  (order.status === 'PENDING' || order.status === 'PAID') && (
+                    <BranchSelect
+                      className="w-44"
+                      triggerClassName="h-8 bg-[#F8F7F4] text-[11px] font-medium"
+                      ariaLabel="Reassign branch"
+                      disabled={isUpdating}
+                      value={order.branchId || order.branch?.id || ''}
+                      onValueChange={(val) => {
+                        if (val && val !== order.branchId) {
+                          assignBranchMutation.mutate({
+                            orderId: order.id,
+                            branchId: val,
+                          });
+                        }
+                      }}
+                      branches={branches}
+                    />
+                  )}
+              </div>
+            )}
+            {staffName && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-semibold max-w-[160px] truncate" title={staffName}>
+                {staffName}
+              </span>
+            )}
           </div>
         );
       },
@@ -671,7 +690,7 @@ export default function OrdersManagementBoard({
                 )}
                 {typeof remaining === 'number' && (
                   <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 tabular-nums ${
+                    className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 tabular-nums ${
                       remaining <= 0
                         ? 'bg-red-50 text-red-700 border-red-200'
                         : remaining <= 5
@@ -679,7 +698,6 @@ export default function OrdersManagementBoard({
                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     }`}
                   >
-                    <Boxes className="w-2.5 h-2.5" />
                     {remaining <= 0
                       ? t.portalFlow.outOfStockShort
                       : `${t.portalFlow.remainingShortPrefix} ${remaining}`}
@@ -701,7 +719,7 @@ export default function OrdersManagementBoard({
       key: 'total',
       header: locale === 'en' ? 'Total' : 'Tổng Tiền',
       headerClassName: 'text-right',
-      className: 'text-right whitespace-nowrap font-black text-[#F37021] tabular-nums',
+      className: 'text-right whitespace-nowrap font-bold text-[#F37021] tabular-nums',
       render: (order) => formatVND(order.totalAmount),
     },
     {
@@ -718,7 +736,8 @@ export default function OrdersManagementBoard({
     },
     {
       key: 'actions',
-      header: locale === 'en' ? 'Quick Action' : 'Xử Lý Nhanh',
+      header: locale === 'en' ? 'Actions' : 'Thao Tác',
+      stickyRight: true,
       headerClassName: 'text-right',
       className: 'text-right whitespace-nowrap',
       render: (order) => {
@@ -734,22 +753,36 @@ export default function OrdersManagementBoard({
           order.status !== 'CANCELLED';
         const isUpdating = updatingOrderId === order.id;
         return (
-          <div className="inline-flex items-center gap-1.5">
+          <div className="inline-flex items-center justify-end gap-1.5">
             {canConfirmTransfer && (
-              <button
-                type="button"
+              <IconActionButton
+                icon={
+                  isUpdating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )
+                }
+                label={t.vietQr.confirmPaymentBtn}
+                tone="success"
                 disabled={isUpdating}
                 onClick={() => setConfirmingPaymentOrder(order)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                <span>{t.vietQr.confirmPaymentBtn}</span>
-              </button>
+              />
             )}
             {nextActions.map((act) => (
-              <button
+              <IconActionButton
                 key={act.target}
-                type="button"
+                icon={
+                  isUpdating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : act.variant === 'danger' ? (
+                    <XCircle className="w-3.5 h-3.5" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )
+                }
+                label={act.label}
+                tone={act.variant === 'danger' ? 'danger' : 'primary'}
                 disabled={isUpdating}
                 onClick={() =>
                   updateStatusMutation.mutate({
@@ -757,44 +790,25 @@ export default function OrdersManagementBoard({
                     status: act.target,
                   })
                 }
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50 ${
-                  act.variant === 'primary'
-                    ? 'bg-[#231812] hover:bg-[#F37021] text-white'
-                    : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
-                }`}
-              >
-                {isUpdating ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : act.variant === 'danger' ? (
-                  <XCircle className="w-3 h-3" />
-                ) : (
-                  <CheckCircle2 className="w-3 h-3" />
-                )}
-                <span>{act.label}</span>
-              </button>
+              />
             ))}
 
             {canCancelPos && (
-              <button
-                type="button"
+              <IconActionButton
+                icon={<XCircle className="w-3.5 h-3.5" />}
+                label={t.staffPortal.cancelPosBtn}
+                tone="danger"
                 disabled={isUpdating}
                 onClick={() => setCancellingPosOrder(order)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 disabled:opacity-50"
-              >
-                <XCircle className="w-3 h-3" />
-                <span>{t.staffPortal.cancelPosBtn}</span>
-              </button>
+              />
             )}
 
-            <button
-              type="button"
+            <IconActionButton
+              icon={<Eye className="w-3.5 h-3.5" />}
+              label={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
+              tone="neutral"
               onClick={() => setSelectedOrder(order)}
-              title={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
-              aria-label={locale === 'en' ? 'Order Details' : 'Xem chi tiết & In phiếu'}
-              className="p-1.5 rounded-lg border border-stone-200 hover:border-[#F37021] text-stone-600 hover:text-[#F37021] cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-            </button>
+            />
           </div>
         );
       },
@@ -819,16 +833,12 @@ export default function OrdersManagementBoard({
             badgeExtra={
               <>
                 {isManagerRole && resolvedBranchName && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-[#B45309] border border-orange-200">
-                    <Store className="w-3 h-3 text-[#F37021]" />
-                    <span>
-                      {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
-                    </span>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
+                    {t.portalFlow.managerBranchBadge}: {resolvedBranchName}
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  {locale === 'en' ? 'Live Polling 15s' : 'Tự động cập nhật 15s'}
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  {locale === 'en' ? 'Live 15s' : 'Tự động cập nhật 15s'}
                 </span>
               </>
             }
@@ -849,23 +859,6 @@ export default function OrdersManagementBoard({
             icon={<ClipboardList className="w-6 h-6" />}
             rightSlot={
               <>
-                {!isManagerRole && (
-                  <BranchSelect
-                    className="w-full sm:w-56"
-                    triggerClassName="bg-[#F8F7F4]"
-                    ariaLabel="Filter by branch"
-                    value={selectedBranchId || 'ALL'}
-                    onValueChange={(val) => {
-                      setSelectedBranchId(val === 'ALL' ? '' : val);
-                      setSelectedStaffId('ALL');
-                      setPage(1);
-                    }}
-                    branches={branches}
-                    showCity
-                    allLabel={locale === 'en' ? 'All 5 Cobi Bread Branches' : 'Tất cả 5 chi nhánh'}
-                  />
-                )}
-
                 {!isStaffRole && (
                   <div className="w-full sm:w-44">
                     <Select
@@ -947,9 +940,9 @@ export default function OrdersManagementBoard({
                   type="button"
                   onClick={handleRefresh}
                   disabled={isFetching}
-                  className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#231812] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-[#231812] text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F37021]' : ''}`} />
                   <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
                 </button>
               </>
@@ -958,72 +951,55 @@ export default function OrdersManagementBoard({
         }
         toolbar={
           <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
-              {[
+            <FilterPills<OrderTabGroup>
+              value={activeTab}
+              onChange={(next) => {
+                setActiveTab(next);
+                setPage(1);
+              }}
+              items={[
                 {
-                  id: 'ALL' as const,
-                  label: locale === 'en' ? 'All' : 'Tất cả',
+                  id: 'ALL',
+                  label: locale === 'en' ? 'Active' : 'Hoạt động',
                   count: tabCounts.ALL,
                 },
                 {
-                  id: 'PENDING_GROUP' as const,
+                  id: 'PENDING_GROUP',
                   label: locale === 'en' ? 'Pending Approval' : 'Chờ duyệt',
                   count: tabCounts.PENDING_GROUP,
                 },
                 {
-                  id: 'PREPARING_GROUP' as const,
+                  id: 'PREPARING_GROUP',
                   label: locale === 'en' ? 'Preparing' : 'Đang làm',
                   count: tabCounts.PREPARING_GROUP,
                 },
                 {
-                  id: 'SHIPPING_GROUP' as const,
+                  id: 'SHIPPING_GROUP',
                   label: locale === 'en' ? 'Out for Delivery' : 'Đang giao',
                   count: tabCounts.SHIPPING_GROUP,
                 },
                 {
-                  id: 'COMPLETED_GROUP' as const,
+                  id: 'COMPLETED_GROUP',
                   label: locale === 'en' ? 'Completed' : 'Hoàn thành',
                   count: tabCounts.COMPLETED_GROUP,
                 },
                 {
-                  id: 'CANCELLED_GROUP' as const,
+                  id: 'CANCELLED_GROUP',
                   label: locale === 'en' ? 'Cancelled' : 'Đã hủy',
                   count: tabCounts.CANCELLED_GROUP,
                 },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setPage(1);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                    activeTab === tab.id
-                      ? 'bg-[#231812] text-white'
-                      : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
-                      activeTab === tab.id
-                        ? 'bg-[#F37021] text-white'
-                        : 'bg-stone-200/80 text-stone-700'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                </button>
-              ))}
-            </div>
+              ]}
+            />
 
             <div className="relative w-full lg:w-72 shrink-0">
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en'
                     ? 'Search order code, customer, phone...'
@@ -1045,11 +1021,37 @@ export default function OrdersManagementBoard({
           loadingRows={5}
           errorState={
             isError ? (
-              <div className="text-center text-xs text-red-600">
-                {t.ordersPage.errorLoading}
-              </div>
+              <EmptyState
+                icon={<ClipboardList className="w-6 h-6 text-red-500" />}
+                title={t.ordersPage.errorLoading}
+                description={
+                  locale === 'en'
+                    ? 'Please check your connection and try again.'
+                    : 'Vui lòng kiểm tra kết nối và thử lại.'
+                }
+                action={
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 text-xs font-semibold text-white transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{locale === 'en' ? 'Retry' : 'Thử lại'}</span>
+                  </button>
+                }
+              />
             ) : undefined
           }
+          rowClassName={(order) => {
+            const isHighlighted =
+              Boolean(highlightParam) &&
+              (order.orderCode.toLowerCase() === highlightParam.toLowerCase() ||
+                order.id === highlightParam);
+            if (isHighlighted) {
+              return 'group bg-orange-50/70 ring-1 ring-inset ring-orange-300 transition-colors';
+            }
+            return 'group transition-colors hover:bg-stone-50/80';
+          }}
           emptyState={
             <EmptyState
               icon={<ClipboardList className="w-6 h-6" />}
@@ -1091,7 +1093,7 @@ export default function OrdersManagementBoard({
         >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-            onClick={() => setSelectedOrder(null)}
+            onClick={closeOrderDrawer}
           />
           <div
             ref={orderDrawerRef}
@@ -1142,7 +1144,7 @@ export default function OrdersManagementBoard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedOrder(null)}
+                  onClick={closeOrderDrawer}
                   className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -1151,22 +1153,66 @@ export default function OrdersManagementBoard({
             </div>
 
             {/* Drawer Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 text-xs">
+            <div className="portal-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 text-xs">
               {/* Timeline Progression */}
               <div className="space-y-2.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 block">
                   {locale === 'en' ? 'Fulfillment Timeline' : 'Tiến Trình Xử Lý Đơn Hàng'}
                 </span>
-                {selectedOrder.status === 'CANCELLED' ? (
-                  <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 font-bold flex items-center gap-2">
-                    <XCircle className="w-4 h-4" />
-                    <span>
-                      {locale === 'en'
-                        ? 'This order was cancelled and FEFO stock was restored.'
-                        : 'Đơn hàng đã bị hủy (tồn kho lô FEFO đã được hoàn lại).'}
-                    </span>
-                  </div>
-                ) : (
+                {selectedOrder.status === 'CANCELLED' ? (() => {
+                  const extra = selectedOrder as Order & {
+                    cancelReason?: string | null;
+                    cancelledBy?: string | { fullName?: string; email?: string } | null;
+                    cancelledByName?: string | null;
+                    cancelledAt?: string | null;
+                  };
+                  const actorName =
+                    extra.cancelledByName ||
+                    (typeof extra.cancelledBy === 'string'
+                      ? extra.cancelledBy
+                      : extra.cancelledBy?.fullName || extra.cancelledBy?.email) ||
+                    null;
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 space-y-1.5">
+                      <div className="font-semibold flex items-center gap-2">
+                        <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {locale === 'en'
+                            ? 'This order was cancelled and FEFO stock was restored.'
+                            : 'Đơn hàng đã bị hủy (tồn kho lô FEFO đã được hoàn lại).'}
+                        </span>
+                      </div>
+                      {(extra.cancelReason || actorName || extra.cancelledAt) && (
+                        <div className="pl-6 text-[11px] text-red-700/90 space-y-0.5">
+                          {extra.cancelReason && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Reason:' : 'Lý do hủy:'}
+                              </span>{' '}
+                              {extra.cancelReason}
+                            </p>
+                          )}
+                          {actorName && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Cancelled by:' : 'Người hủy:'}
+                              </span>{' '}
+                              {actorName}
+                            </p>
+                          )}
+                          {extra.cancelledAt && (
+                            <p>
+                              <span className="font-semibold">
+                                {locale === 'en' ? 'Time:' : 'Thời điểm:'}
+                              </span>{' '}
+                              {formatDateTime(extra.cancelledAt, locale)}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <div className="grid grid-cols-5 gap-1.5">
                     {TIMELINE_STEPS.map((step, idx) => {
                       const currentIdx = TIMELINE_STEPS.indexOf(
@@ -1425,7 +1471,7 @@ export default function OrdersManagementBoard({
                 <span className="text-xs font-bold text-stone-600">
                   {locale === 'en' ? 'Grand Total' : 'Tổng thanh toán'}
                 </span>
-                <span className="text-lg font-black text-[#F37021] tabular-nums">
+                <span className="text-lg font-bold text-[#F37021] tabular-nums">
                   {formatVND(selectedOrder.totalAmount)}
                 </span>
               </div>
@@ -1487,7 +1533,7 @@ export default function OrdersManagementBoard({
       )}
 
       {/* Confirm POS Order Cancel Dialog */}
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(cancellingPosOrder)}
         title={t.staffPortal.cancelPosConfirmTitle}
         subtitle={cancellingPosOrder?.orderCode}

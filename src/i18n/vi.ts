@@ -577,6 +577,10 @@ export const vi = {
     viewAllResults: 'Xem toàn bộ kết quả tìm kiếm',
     popularKeywords: 'Từ khóa phổ biến:',
     escToClose: 'Nhấn Esc để đóng',
+    suggestionsTitle: 'Gợi ý cho bạn',
+    similarKeywords: 'Có thể bạn muốn tìm:',
+    popularCategories: 'Danh mục phổ biến:',
+    recommendedProducts: 'Sản phẩm nổi bật:',
   },
   accountCenter: {
     eyebrow: 'Trung Tâm Khách Hàng Cobi Bread',

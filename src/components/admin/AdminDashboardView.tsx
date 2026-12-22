@@ -3,29 +3,29 @@
 import { formatNumber, formatCurrencyVND, formatPercent } from '@/utils/format';
 import { useMounted } from '@/hooks/useMounted';
 import React, { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts';
+const AdminRevenueAreaChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.AdminRevenueAreaChart),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
+const AdminBranchBarChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.AdminBranchBarChart),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
+const AdminCategoryDonutChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.AdminCategoryDonutChart),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
+const AdminTrafficLineChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.AdminTrafficLineChart),
+  { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
+);
 import {
   TrendingUp,
   ShoppingBag,
@@ -40,8 +40,9 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
-import { PortalPageHeader } from '@/components/common';
+import { FilterPills, PortalPageHeader, RankBadge, StatusBadge } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
+import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { analyticsApi, branchesApi } from '@/services';
 import type { AnalyticsRevenueSource, Branch } from '@/types';
 import {
@@ -51,6 +52,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  buildPortalBatchLink,
+  buildPortalOrderLink,
+  buildPortalProductLink,
+} from '@/utils/portalDeepLinks';
 import {
   buildDashboardScopeQuery,
   formatDashboardScopeLabel,
@@ -79,12 +85,23 @@ export function AdminDashboardView() {
   const searchParams = useSearchParams();
   const mounted = useMounted();
 
-  // Scope (branch + source + range) lives in the URL so F5 / shared links keep it.
-  const scope = parseDashboardScope(new URLSearchParams(searchParams.toString()));
-  const { days, source, branchId } = scope;
+  // Branch scope comes from the shared Admin Sidebar store; source & range stay in URL.
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const setGlobalBranchId = useAdminScopeStore((s) => s.setSelectedBranchId);
+  const urlScope = parseDashboardScope(new URLSearchParams(searchParams.toString()));
+  const branchId = mounted
+    ? globalBranchId === 'ALL'
+      ? 'all'
+      : globalBranchId
+    : urlScope.branchId;
+  const scope = { ...urlScope, branchId };
+  const { days, source } = scope;
 
   const updateScope = (patch: Partial<typeof scope>) => {
     const next = { ...scope, ...patch };
+    if (patch.branchId !== undefined) {
+      setGlobalBranchId(patch.branchId === 'all' ? 'ALL' : patch.branchId);
+    }
     const qs = buildDashboardScopeQuery(next);
     try {
       sessionStorage.setItem('cobi_admin_dashboard_scope', JSON.stringify(next));
@@ -233,10 +250,6 @@ export function AdminDashboardView() {
   const topProductsList = analytics?.topProducts ?? [];
   const orderStatusBreakdown = analytics?.orderStatusBreakdown ?? [];
   const paymentMethodBreakdown = analytics?.paymentMethodBreakdown ?? [];
-  const maxProductUnits = Math.max(
-    ...topProductsList.map((p) => Number(p?.quantitySold ?? p?.unitsSold ?? 0)),
-    1
-  );
 
   const handleRefresh = async () => {
     const res = await refetch();
@@ -305,33 +318,14 @@ export function AdminDashboardView() {
           }
         />
 
-        {/* Scope bar: branch selector + active scope badge */}
+        {/* Active scope bar (branch is selected globally in Admin Sidebar) */}
         <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
-            <div className="w-full sm:w-72">
-              <Select value={branchId} onValueChange={setBranchId}>
-                <SelectTrigger
-                  aria-label={t.branchDashboard.branchSelectorLabel}
-                  className="h-10 bg-[#F8F7F4]"
-                >
-                  
-                  <SelectValue placeholder={t.branchDashboard.allBranches} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t.branchDashboard.allBranches}</SelectItem>
-                  {branchList.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {getLocalizedBranchName(b, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="min-w-0 flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
                 {t.branchDashboard.scopeLabel}:
               </span>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-extrabold text-[#9A3412] max-w-full truncate">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-[#9A3412] max-w-full truncate">
                 {formatDashboardScopeLabel({
                   branchId,
                   branchName: activeBranch
@@ -437,7 +431,7 @@ export function AdminDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#231812] tabular-nums">
+                <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatCurrencyVND(kpis?.totalRevenue)}
                 </p>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 mt-1">
@@ -458,7 +452,7 @@ export function AdminDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#231812] tabular-nums">
+                <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatNumber(kpis?.totalOrders)}{' '}
                   <span className="text-xs font-semibold text-stone-500">
                     {locale === 'en' ? 'orders' : 'đơn'}
@@ -482,7 +476,7 @@ export function AdminDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-[#231812] tabular-nums">
+                <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatCurrencyVND(kpis?.aov)}
                 </p>
                 <span className="text-[11px] font-medium text-stone-500 mt-1 block">
@@ -503,7 +497,7 @@ export function AdminDashboardView() {
               </div>
               <div>
                 <div className="flex items-baseline gap-2">
-                  <p className="text-xl font-black text-[#231812] tabular-nums">
+                  <p className="text-xl font-bold text-[#231812] tabular-nums">
                     {formatNumber(kpis?.totalVisits ?? kpis?.totalVisitors ?? 0)}
                   </p>
                   <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[11px] font-bold">
@@ -534,14 +528,14 @@ export function AdminDashboardView() {
                 </div>
               </div>
               <div>
-                <p className="text-xl font-black text-red-600 tabular-nums">
+                <p className="text-xl font-bold text-red-600 tabular-nums">
                   {formatNumber(kpis?.expiringBatchesCount)}{' '}
                   <span className="text-xs font-semibold">
                     {locale === 'en' ? 'near-expiry' : 'lô cận date'}
                   </span>
                 </p>
                 {Number(kpis?.expiredBatchesCount ?? 0) > 0 ? (
-                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200 text-[10px] font-extrabold tabular-nums">
+                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200 text-[10px] font-semibold tabular-nums">
                     {formatNumber(kpis?.expiredBatchesCount)}{' '}
                     {locale === 'en' ? 'expired awaiting disposal' : 'lô hết hạn chờ hủy'}
                   </span>
@@ -584,36 +578,16 @@ export function AdminDashboardView() {
               </div>
 
               {/* Responsive 4-mode Revenue Source Filter: Tất cả / Khách lẻ / POS / B2B */}
-              <div
-                role="group"
-                aria-label={t.b2bRevenue.sourceFilterLabel}
-                className="inline-flex flex-wrap items-center gap-1 bg-[#F8F7F4] p-1 rounded-xl border border-black/5 self-start"
-              >
-                {sourceFilterOptions.map((opt) => {
-                  const isActive = source === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => setSource(opt.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'bg-[#231812] text-white shadow-2xs'
-                          : 'text-stone-600 hover:text-[#231812]'
-                      }`}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: isActive ? '#F37021' : opt.dotColor,
-                        }}
-                      />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <FilterPills
+                ariaLabel={t.b2bRevenue.sourceFilterLabel}
+                value={source}
+                onChange={setSource}
+                items={sourceFilterOptions.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  count: sourceBreakdown?.[opt.id]?.orders,
+                }))}
+              />
             </div>
 
             {/* Source Breakdown Summary Strip (verifies All = Retail + POS + B2B) */}
@@ -640,7 +614,7 @@ export function AdminDashboardView() {
                         />
                         <span className="truncate">{opt.label}</span>
                       </span>
-                      <span className="block text-xs sm:text-sm font-black text-[#231812] tabular-nums mt-0.5 truncate">
+                      <span className="block text-xs sm:text-sm font-bold text-[#231812] tabular-nums mt-0.5 truncate">
                         {formatCurrencyVND(metric?.revenue ?? 0)}
                       </span>
                       <span className="block text-[10px] text-stone-500 tabular-nums">
@@ -664,126 +638,18 @@ export function AdminDashboardView() {
                   }
                 />
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={dailyRevenueSeries}
-                    margin={{ top: 10, right: 16, left: 4, bottom: 4 }}
-                  >
-                    <defs>
-                      <linearGradient id="cobiRevGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.32} />
-                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient id="cobiPosGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.28} />
-                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient id="cobiB2bGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.28} />
-                        <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke={DASHBOARD_CHART_COLORS.grid}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
-                      minTickGap={20}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={52}
-                      tickFormatter={formatCompactVndAxis}
-                    />
-                    <Tooltip
-                      content={
-                        <DashboardChartTooltip
-                          currencyKeys={[
-                            'revenue',
-                            'paidRevenue',
-                            'retailRevenue',
-                            'posRevenue',
-                            'b2bRevenue',
-                          ]}
-                          unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
-                        />
-                      }
-                    />
-                    <Legend
-                      iconType="circle"
-                      wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
-                    />
-                    {hasChannelSeries ? (
-                      <>
-                        <Area
-                          type="monotone"
-                          stackId="channels"
-                          dataKey="retailRevenue"
-                          name={t.b2bRevenue.sourceRetail}
-                          stroke={DASHBOARD_CHART_COLORS.primary}
-                          strokeWidth={2}
-                          fill="url(#cobiRevGrad)"
-                        />
-                        <Area
-                          type="monotone"
-                          stackId="channels"
-                          dataKey="posRevenue"
-                          name={t.b2bRevenue.sourcePos}
-                          stroke={DASHBOARD_CHART_COLORS.teal}
-                          strokeWidth={2}
-                          fill="url(#cobiPosGrad)"
-                        />
-                        <Area
-                          type="monotone"
-                          stackId="channels"
-                          dataKey="b2bRevenue"
-                          name={t.b2bRevenue.sourceB2b}
-                          stroke={DASHBOARD_CHART_COLORS.blue}
-                          strokeWidth={2}
-                          fill="url(#cobiB2bGrad)"
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <Area
-                          type="monotone"
-                          dataKey="revenue"
-                          name={
-                            source === 'all'
-                              ? locale === 'en'
-                                ? 'Total Revenue'
-                                : 'Tổng doanh thu'
-                              : `${locale === 'en' ? 'Revenue' : 'Doanh thu'} (${activeSourceLabel})`
-                          }
-                          stroke={
-                            source === 'pos'
-                              ? DASHBOARD_CHART_COLORS.teal
-                              : source === 'b2b'
-                              ? DASHBOARD_CHART_COLORS.blue
-                              : DASHBOARD_CHART_COLORS.primary
-                          }
-                          strokeWidth={2.5}
-                          activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
-                          fillOpacity={1}
-                          fill={
-                            source === 'pos'
-                              ? 'url(#cobiPosGrad)'
-                              : source === 'b2b'
-                              ? 'url(#cobiB2bGrad)'
-                              : 'url(#cobiRevGrad)'
-                          }
-                        />
-                      </>
-                    )}
-                  </AreaChart>
-                </ResponsiveContainer>
+                <AdminRevenueAreaChart
+                  data={dailyRevenueSeries}
+                  hasChannelSeries={hasChannelSeries}
+                  source={source}
+                  activeSourceLabel={activeSourceLabel}
+                  locale={locale}
+                  sourceLabels={{
+                    retail: t.b2bRevenue.sourceRetail,
+                    pos: t.b2bRevenue.sourcePos,
+                    b2b: t.b2bRevenue.sourceB2b,
+                  }}
+                />
               )}
             </div>
           </div>
@@ -823,58 +689,12 @@ export function AdminDashboardView() {
                   }
                 />
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={branchComparisonSeries}
-                    layout="vertical"
-                    margin={{ top: 6, right: 20, left: 8, bottom: 6 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                      stroke={DASHBOARD_CHART_COLORS.grid}
-                    />
-                    <XAxis
-                      type="number"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
-                      tickFormatter={formatCompactVndAxis}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey={locale === 'en' ? 'branchNameEn' : 'branchName'}
-                      width={118}
-                      tick={{ fontSize: 11, fill: '#231812', fontWeight: 600 }}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(v) => {
-                        const s = String(v ?? '');
-                        return s.length > 16 ? `${s.slice(0, 15)}…` : s;
-                      }}
-                    />
-                    <Tooltip
-                      content={
-                        <DashboardChartTooltip
-                          currencyKeys={['revenue']}
-                          unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
-                        />
-                      }
-                    />
-                    <Bar
-                      dataKey="revenue"
-                      name={locale === 'en' ? 'Revenue' : 'Doanh thu'}
-                      fill={DASHBOARD_CHART_COLORS.primary}
-                      cursor="pointer"
-                      onClick={(entry) => {
-                        const id = (entry as unknown as { branchId?: string })?.branchId;
-                        if (id && branchId === 'all') setBranchId(id);
-                      }}
-                      radius={[0, 8, 8, 0]}
-                      barSize={20}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                <AdminBranchBarChart
+                  data={branchComparisonSeries}
+                  locale={locale}
+                  branchId={branchId}
+                  onSelectBranch={setBranchId}
+                />
               )}
             </div>
           </div>
@@ -912,35 +732,10 @@ export function AdminDashboardView() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                 <div className="sm:col-span-6 h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={categoryRevenueSeries}
-                        dataKey="revenue"
-                        nameKey={locale === 'en' ? 'nameEn' : 'name'}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={80}
-                        paddingAngle={3}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      >
-                        {categoryRevenueSeries.map((entry, idx) => (
-                          <Cell
-                            key={entry.categoryId || idx}
-                            fill={PIE_COLORS[idx % PIE_COLORS.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        content={<DashboardChartTooltip currencyKeys={['revenue']} />}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <AdminCategoryDonutChart data={categoryRevenueSeries} locale={locale} />
                 </div>
 
-                <div className="sm:col-span-6 space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                <div className="portal-thin-scroll sm:col-span-6 space-y-2.5 max-h-56 overflow-y-auto pr-1">
                   {categoryRevenueSeries.map((entry, idx) => (
                     <div
                       key={entry.categoryId || idx}
@@ -951,18 +746,13 @@ export function AdminDashboardView() {
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
                         />
-                        <span className="font-semibold text-[#231812] truncate">
+                        <span className="font-medium text-[#231812] truncate">
                           {locale === 'en' && entry.nameEn ? entry.nameEn : entry.name}
                         </span>
                       </div>
-                      <div className="text-right shrink-0">
-                        <span className="font-extrabold text-[#231812] tabular-nums">
-                          {formatPercent(entry.percentage, 1)}%
-                        </span>
-                        <span className="block text-[10px] text-stone-500 tabular-nums">
-                          {formatCompactVndAxis(entry.revenue)}
-                        </span>
-                      </div>
+                      <span className="font-semibold text-[#231812] tabular-nums shrink-0">
+                        {formatPercent(entry.percentage, 1)}%
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1016,85 +806,27 @@ export function AdminDashboardView() {
                   }
                 />
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={trafficSeriesData}
-                    margin={{ top: 10, right: 14, left: 2, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke={DASHBOARD_CHART_COLORS.grid}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.axis }}
-                      tickLine={false}
-                      axisLine={{ stroke: DASHBOARD_CHART_COLORS.grid }}
-                      minTickGap={20}
-                    />
-                    <YAxis
-                      yAxisId="left"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.violet }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={42}
-                      allowDecimals={false}
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      tick={{ fontSize: 11, fill: DASHBOARD_CHART_COLORS.primary }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={38}
-                      allowDecimals={false}
-                    />
-                    <Tooltip content={<DashboardChartTooltip currencyKeys={[]} />} />
-                    <Legend
-                      iconType="circle"
-                      wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
-                    />
-                    <Line
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="visitors"
-                      name={locale === 'en' ? 'Visitors' : 'Lượt truy cập'}
-                      stroke={DASHBOARD_CHART_COLORS.violet}
-                      strokeWidth={2.5}
-                      dot={{ r: 2.5 }}
-                      activeDot={{ r: 5 }}
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="orders"
-                      name={locale === 'en' ? 'Orders' : 'Đơn hàng'}
-                      stroke={DASHBOARD_CHART_COLORS.primary}
-                      strokeWidth={2.5}
-                      dot={{ r: 2.5 }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <AdminTrafficLineChart data={trafficSeriesData} locale={locale} />
               )}
             </div>
 
             {orderStatusBreakdown.length > 0 && (
               <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="font-bold text-stone-500 uppercase tracking-wider">
+                <span className="font-medium text-stone-500">
                   {locale === 'en' ? 'Order Status:' : 'Trạng thái đơn:'}
                 </span>
                 {orderStatusBreakdown.map((st) => (
-                  <span
+                  <StatusBadge
                     key={st.status}
-                    className="px-2.5 py-0.5 rounded-full bg-stone-100 text-[#231812] font-bold tabular-nums"
-                  >
-                    {t.ordersPage.statuses[
-                      st.status as keyof typeof t.ordersPage.statuses
-                    ] ?? st.status}
-                    : {formatNumber(st.count)}
-                  </span>
+                    variant="order"
+                    value={st.status}
+                    className="text-[11px] tabular-nums"
+                    label={`${
+                      t.ordersPage.statuses[
+                        st.status as keyof typeof t.ordersPage.statuses
+                      ] ?? st.status
+                    }: ${formatNumber(st.count)}`}
+                  />
                 ))}
               </div>
             )}
@@ -1119,15 +851,13 @@ export function AdminDashboardView() {
                     className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#FAF7F2] hover:bg-orange-50 border border-stone-200/70 hover:border-[#F37021] text-left transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-[#231812] text-white text-xs font-black flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <span className="text-xs font-bold text-[#231812] truncate">
+                      <RankBadge rank={idx + 1} />
+                      <span className="text-xs font-semibold text-[#231812] truncate">
                         {locale === 'en' && b.branchNameEn ? b.branchNameEn : b.branchName}
                       </span>
                     </span>
                     <span className="text-right shrink-0">
-                      <span className="block text-xs font-black text-[#EA580C] tabular-nums">
+                      <span className="block text-xs font-semibold text-[#C2410C] tabular-nums">
                         {formatCurrencyVND(b.revenue)}
                       </span>
                       <span className="block text-[10px] text-stone-500 tabular-nums">
@@ -1159,28 +889,41 @@ export function AdminDashboardView() {
             ) : (
               <ul className="divide-y divide-stone-100">
                 {recentOrders.map((o) => (
-                  <li key={o.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={o.id}>
+                    <Link
+                      href={buildPortalOrderLink('ADMIN', o.orderCode || o.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-orange-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="font-mono text-xs font-bold text-[#F37021] truncate">{o.orderCode}</p>
+                      <p className="font-mono text-xs font-semibold text-orange-600 truncate">{o.orderCode}</p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {o.customerName || '—'} · {o.branchName || '—'}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="px-2 py-0.5 rounded-full bg-stone-100 text-[10px] font-bold text-stone-700">
-                        {o.source === 'B2B'
-                          ? t.b2bRevenue.sourceB2b
-                          : o.source === 'POS'
-                          ? t.b2bRevenue.sourcePos
-                          : t.b2bRevenue.sourceRetail}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-800">
-                        {t.ordersPage.statuses[o.status] ?? o.status}
-                      </span>
-                      <span className="text-xs font-black text-[#231812] tabular-nums">
+                      <StatusBadge
+                        variant="source"
+                        value={o.source}
+                        className="px-2 py-0.5 text-[10px]"
+                        label={
+                          o.source === 'B2B'
+                            ? t.b2bRevenue.sourceB2b
+                            : o.source === 'POS'
+                            ? t.b2bRevenue.sourcePos
+                            : t.b2bRevenue.sourceRetail
+                        }
+                      />
+                      <StatusBadge
+                        variant="order"
+                        value={o.status}
+                        className="px-2 py-0.5 text-[10px]"
+                        label={t.ordersPage.statuses[o.status] ?? o.status}
+                      />
+                      <span className="text-xs font-semibold text-stone-900 tabular-nums">
                         {formatCurrencyVND(o.totalAmount)}
                       </span>
                     </div>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -1204,51 +947,68 @@ export function AdminDashboardView() {
                 {t.branchDashboard.alertsEmpty}
               </div>
             ) : (
-              <ul className="divide-y divide-stone-100 max-h-80 overflow-y-auto">
+              <div className="portal-thin-scroll max-h-80 overflow-y-auto">
+                <ul className="divide-y divide-stone-100">
                 {alerts.expiredBatches.map((b) => (
-                  <li key={`exp-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`exp-${b.id}`}>
+                    <Link
+                      href={buildPortalBatchLink('ADMIN', b.batchCode || b.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-red-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-bold text-red-700 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-medium text-red-700 shrink-0">
                       {t.branchDashboard.expired}
                     </span>
+                    </Link>
                   </li>
                 ))}
                 {alerts.expiringSoonBatches.map((b) => (
-                  <li key={`soon-${b.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`soon-${b.id}`}>
+                    <Link
+                      href={buildPortalBatchLink('ADMIN', b.batchCode || b.id)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-amber-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {(locale === 'en' && b.productNameEn) || b.productName || b.batchCode}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
                         {b.batchCode} · {b.branchName || '—'} · x{formatNumber(b.quantity)}
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-800 shrink-0">
                       {t.branchDashboard.expiringSoon}
                     </span>
+                    </Link>
                   </li>
                 ))}
                 {(alerts.lowStockProducts ?? []).map((p) => (
-                  <li key={`low-${p.productId}-${p.branchId ?? ''}`} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <li key={`low-${p.productId}-${p.branchId ?? ''}`}>
+                    <Link
+                      href={buildPortalProductLink(p.sku || p.productId)}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-orange-50/40 transition-colors"
+                    >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#231812] truncate">
+                      <p className="text-xs font-semibold text-stone-900 truncate">
                         {locale === 'en' && p.nameEn ? p.nameEn : p.name}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">{p.branchName || '—'}</p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] font-bold text-orange-800 shrink-0 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] font-medium text-orange-800 shrink-0 tabular-nums">
                       {t.branchDashboard.lowStock}: {formatNumber(p.availableQty)}
                     </span>
+                    </Link>
                   </li>
                 ))}
-              </ul>
+                </ul>
+              </div>
             )}
           </div>
         </div>
@@ -1284,21 +1044,21 @@ export function AdminDashboardView() {
                   : 'Chưa có sản phẩm bán ra từ đơn đã giao / đã thanh toán trong kỳ này.'}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="portal-thin-scroll overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-bold border-b border-stone-200/70">
+                  <thead className="bg-[#F8F7F4] text-[11px] uppercase tracking-wider text-stone-500 font-semibold border-b border-stone-200/70">
                     <tr>
-                      <th className="px-5 py-3">#</th>
-                      <th className="px-5 py-3">
+                      <th className="px-3 py-3 w-12 text-center">#</th>
+                      <th className="px-3 py-3">
                         {locale === 'en' ? 'Product' : 'Sản Phẩm'}
                       </th>
-                      <th className="px-5 py-3">
+                      <th className="px-3 py-3">
                         {locale === 'en' ? 'Storage' : 'Bảo Quản'}
                       </th>
-                      <th className="px-5 py-3 text-right">
+                      <th className="px-3 py-3 text-right">
                         {locale === 'en' ? 'Qty Sold' : 'SL Bán'}
                       </th>
-                      <th className="px-5 py-3 text-right">
+                      <th className="px-4 py-3 text-right">
                         {locale === 'en' ? 'Revenue' : 'Doanh Thu'}
                       </th>
                     </tr>
@@ -1307,31 +1067,20 @@ export function AdminDashboardView() {
                     {topProductsList.map((prod, idx) => {
                       const badge = getStorageBadge(prod.storageType, locale);
                       const soldQty = Number(prod.quantitySold ?? prod.unitsSold ?? 0);
-                      const pct = Math.min(100, Math.round((soldQty / maxProductUnits) * 100));
                       return (
                         <tr key={prod.productId || idx} className="hover:bg-stone-50/70">
-                          <td className="px-5 py-3.5">
-                            <span
-                              className={`inline-flex items-center justify-center w-6 h-6 rounded-lg font-mono text-xs font-black ${
-                                idx === 0
-                                  ? 'bg-[#F37021] text-white'
-                                  : idx === 1
-                                  ? 'bg-[#231812] text-white'
-                                  : 'bg-stone-100 text-stone-600'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
+                          <td className="px-3 py-3 text-center">
+                            <RankBadge rank={idx + 1} />
                           </td>
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3">
+                          <td className="px-3 py-3 min-w-0">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               <img
                                 src={prod.image || BRAND_ASSETS.heroImage}
                                 alt={prod.name}
-                                className="w-10 h-10 rounded-xl object-cover border border-stone-200 shrink-0"
+                                className="w-9 h-9 rounded-lg object-cover border border-stone-200 shrink-0"
                               />
                               <div className="min-w-0">
-                                <p className="font-bold text-[#231812] truncate">
+                                <p className="font-semibold text-[#231812] truncate max-w-[200px]">
                                   {locale === 'en' && prod.nameEn ? prod.nameEn : prod.name}
                                 </p>
                                 <span className="text-[11px] font-mono text-stone-400">
@@ -1340,28 +1089,18 @@ export function AdminDashboardView() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 whitespace-nowrap">
+                          <td className="px-3 py-3 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badge.className}`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${badge.className}`}
                             >
                               {badge.icon}
                               {badge.shortLabel}
                             </span>
                           </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="space-y-1">
-                              <span className="font-black tabular-nums text-[#231812] block">
-                                {formatNumber(soldQty)}
-                              </span>
-                              <div className="w-20 ml-auto h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                                <div
-                                  className="h-full bg-[#EA580C] rounded-full"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums text-[#231812] whitespace-nowrap">
+                            {formatNumber(soldQty)}
                           </td>
-                          <td className="px-5 py-3.5 text-right font-black text-[#EA580C] tabular-nums whitespace-nowrap">
+                          <td className="px-4 py-3 text-right font-semibold text-[#C2410C] tabular-nums whitespace-nowrap">
                             {formatCurrencyVND(prod?.revenue)}
                           </td>
                         </tr>

@@ -3,6 +3,57 @@
 import React, { type ReactNode } from 'react';
 import { Edit3, Trash2, Lock, Unlock, Power } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/utils/cn';
+
+export type IconActionTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+
+const TONE_CLASSES: Record<IconActionTone, string> = {
+  neutral:
+    'border-transparent bg-transparent text-[#7C6A5E] hover:bg-stone-100 hover:text-[#231812] focus-visible:bg-stone-100 focus-visible:text-[#231812] focus-visible:ring-[#F37021]/35',
+  primary:
+    'border-transparent bg-transparent text-[#7C6A5E] hover:bg-orange-50 hover:text-[#C2410C] focus-visible:bg-orange-50 focus-visible:text-[#C2410C] focus-visible:ring-[#F37021]/35',
+  success:
+    'border-transparent bg-transparent text-[#7C6A5E] hover:bg-emerald-50 hover:text-emerald-700 focus-visible:bg-emerald-50 focus-visible:text-emerald-700 focus-visible:ring-emerald-500/35',
+  warning:
+    'border-transparent bg-transparent text-[#7C6A5E] hover:bg-amber-50 hover:text-amber-800 focus-visible:bg-amber-50 focus-visible:text-amber-800 focus-visible:ring-amber-500/35',
+  danger:
+    'border-transparent bg-transparent text-[#7C6A5E] hover:bg-red-50 hover:text-red-600 focus-visible:bg-red-50 focus-visible:text-red-600 focus-visible:ring-red-500/35',
+};
+
+export interface IconActionButtonProps {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  tone?: IconActionTone;
+  disabled?: boolean;
+  className?: string;
+}
+
+export function IconActionButton({
+  icon,
+  label,
+  onClick,
+  tone = 'neutral',
+  disabled = false,
+  className,
+}: IconActionButtonProps) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={cn(
+        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-40 cursor-pointer',
+        TONE_CLASSES[tone],
+        className
+      )}
+    >
+      {icon}
+    </button>
+  );
+}
 
 export interface ActionButtonsProps {
   onEdit?: () => void;
@@ -20,6 +71,9 @@ export interface ActionButtonsProps {
   disabled?: boolean;
 }
 
+/**
+ * Icon-first row action group with semantic color coding, tooltips, and aria-labels.
+ */
 export function ActionButtons({
   onEdit,
   editLabel,
@@ -37,63 +91,52 @@ export function ActionButtons({
 }: ActionButtonsProps) {
   const { locale } = useTranslation();
 
+  const resolvedEditTitle = editTitle || editLabel || (locale === 'en' ? 'Edit' : 'Chỉnh sửa');
+  const resolvedToggleTitle = isActive
+    ? activeToggleLabel || (locale === 'en' ? 'Lock / Disable' : 'Khóa / Tạm ngưng')
+    : inactiveToggleLabel || (locale === 'en' ? 'Unlock / Enable' : 'Mở khóa / Kích hoạt');
+  const resolvedDeleteTitle = deleteTitle || deleteLabel || (locale === 'en' ? 'Delete' : 'Xóa');
+
   return (
     <div className="inline-flex items-center justify-end gap-1.5">
       {extraActions}
 
       {onEdit && (
-        <button
-          type="button"
-          disabled={disabled}
+        <IconActionButton
+          icon={<Edit3 className="h-3.5 w-3.5" />}
+          label={resolvedEditTitle}
           onClick={onEdit}
-          title={editTitle || (locale === 'en' ? 'Edit' : 'Chỉnh sửa')}
-          className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-bold text-stone-700 transition-colors hover:border-[#F37021] hover:bg-orange-50/60 hover:text-[#F37021] disabled:opacity-50 cursor-pointer"
-        >
-          <Edit3 className="h-3.5 w-3.5" />
-          {editLabel && <span>{editLabel}</span>}
-        </button>
+          tone="neutral"
+          disabled={disabled}
+        />
       )}
 
       {onToggleStatus && (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onToggleStatus}
-          title={
-            isActive
-              ? activeToggleLabel || (locale === 'en' ? 'Disable / Lock' : 'Khóa / Tạm ngưng')
-              : inactiveToggleLabel || (locale === 'en' ? 'Enable / Unlock' : 'Mở khóa / Kích hoạt')
+        <IconActionButton
+          icon={
+            toggleMode === 'power' ? (
+              <Power className="h-3.5 w-3.5" />
+            ) : isActive ? (
+              <Lock className="h-3.5 w-3.5" />
+            ) : (
+              <Unlock className="h-3.5 w-3.5" />
+            )
           }
-          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer ${
-            isActive
-              ? 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-          }`}
-        >
-          {toggleMode === 'power' ? (
-            <Power className="h-3.5 w-3.5" />
-          ) : isActive ? (
-            <Lock className="h-3.5 w-3.5" />
-          ) : (
-            <Unlock className="h-3.5 w-3.5" />
-          )}
-          {(activeToggleLabel || inactiveToggleLabel) && (
-            <span>{isActive ? activeToggleLabel : inactiveToggleLabel}</span>
-          )}
-        </button>
+          label={resolvedToggleTitle}
+          onClick={onToggleStatus}
+          tone={isActive ? 'warning' : 'success'}
+          disabled={disabled}
+        />
       )}
 
       {onDelete && (
-        <button
-          type="button"
-          disabled={disabled}
+        <IconActionButton
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          label={resolvedDeleteTitle}
           onClick={onDelete}
-          title={deleteTitle || (locale === 'en' ? 'Delete' : 'Xóa')}
-          className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-bold text-stone-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 cursor-pointer"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          {deleteLabel && <span>{deleteLabel}</span>}
-        </button>
+          tone="danger"
+          disabled={disabled}
+        />
       )}
     </div>
   );

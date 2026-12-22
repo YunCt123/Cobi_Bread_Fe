@@ -49,7 +49,7 @@ export function PortalPageHeader({
             {badgeExtra}
           </div>
         )}
-        <h1 className="text-lg sm:text-2xl font-extrabold text-[#231812] tracking-tight flex items-center gap-2">
+        <h1 className="text-lg sm:text-xl font-bold text-[#231812] tracking-tight flex items-center gap-2">
           {icon && <span className="text-[#F37021] shrink-0">{icon}</span>}
           <span className="truncate">{title}</span>
         </h1>
@@ -67,7 +67,7 @@ export function PortalPageHeader({
             <button
               type="button"
               onClick={onAction}
-              className="h-10 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+              className="h-10 px-4 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-semibold shadow-sm shadow-[#F37021]/20 transition-all cursor-pointer inline-flex items-center justify-center gap-2"
             >
               {actionIcon}
               <span>{actionLabel}</span>

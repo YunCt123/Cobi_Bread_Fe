@@ -7,6 +7,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import {
@@ -268,6 +269,8 @@ function B2bRfqFormInner() {
       toast.error(getApiErrorMessage(err, t.b2bRfq.submitErrorToast));
     },
   });
+
+  useTrackGlobalLoading(mutation.isPending);
 
   const getBusinessTypeLabel = (type: string) =>
     t.b2bRfq.businessTypes[type as BusinessType] || type;
@@ -691,10 +694,10 @@ function B2bRfqFormInner() {
                                     key={preset}
                                     type="button"
                                     onClick={() => field.onChange(preset)}
-                                    className={`min-h-[36px] px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
                                       isActive
-                                        ? 'bg-[#231812] text-white border-[#231812]'
-                                        : 'bg-[#FAF5EE] text-[#5C493E] border-[#EFE4D8] hover:border-[#F37021]/50 hover:text-[#F37021]'
+                                        ? 'bg-[#F37021] text-white border-[#F37021]'
+                                        : 'bg-[#F8F7F4] text-stone-600 border-stone-200 hover:border-[#F37021]/60 hover:text-[#231812]'
                                     }`}
                                   >
                                     {preset}
@@ -830,10 +833,10 @@ function B2bRfqFormInner() {
                               type="button"
                               onClick={() => handleToggleCategory(categoryName)}
                               aria-pressed={active}
-                              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer max-w-full ${
+                              className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer max-w-full ${
                                 active
-                                  ? 'bg-[#F37021] text-white border-[#F37021] shadow-xs'
-                                  : 'bg-white text-[#4A3B32] border-[#E5D5C5] hover:border-[#F37021]/60 hover:text-[#F37021]'
+                                  ? 'bg-[#F37021] text-white border-[#F37021]'
+                                  : 'bg-[#F8F7F4] text-stone-600 border-stone-200 hover:border-[#F37021]/60 hover:text-[#231812]'
                               }`}
                             >
                               {active ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}

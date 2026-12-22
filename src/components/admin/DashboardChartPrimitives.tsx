@@ -105,7 +105,7 @@ export function DashboardChartTooltip({
                 />
                 <span className="truncate max-w-[140px]">{entry.name}</span>
               </span>
-              <span className="font-extrabold text-[#231812] tabular-nums">{formatted}</span>
+              <span className="font-semibold text-[#231812] tabular-nums">{formatted}</span>
             </div>
           );
         })}

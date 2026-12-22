@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
   Users,
@@ -18,12 +20,13 @@ import { PortalShell } from '@/components/layout/PortalShell';
 import {
   AdminListShell,
   PortalPageHeader,
-  PortalModal,
+  PortalDialog,
   PortalDataTable,
   RoleBadge,
   TablePagination,
   EmptyState,
-  ConfirmDialog,
+  FilterPills,
+  PortalAlertDialog,
   ActionButtons,
   type DataTableColumn,
 } from '@/components/common';
@@ -35,9 +38,11 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
+import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { usersApi, branchesApi } from '@/services';
 import { Branch, CreateUserInput, Role, User } from '@/types';
 import { useTranslation, getLocalizedBranchName } from '@/i18n';
+import { ACTIVE_STATUS_STYLES } from '@/constants/status';
 import { getApiErrorMessage } from '@/utils/error';
 import { formatNumber } from '@/utils/format';
 import {
@@ -52,9 +57,16 @@ export function AdminUsersView() {
   const { t, locale } = useTranslation();
 
   const [roleTab, setRoleTab] = useState<'ALL' | Role>('ALL');
-  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+  const branchFilter =
+    globalBranchId !== 'ALL'
+      ? globalBranchId
+      : onlyUnassigned
+      ? 'UNASSIGNED'
+      : 'ALL';
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -71,14 +83,6 @@ export function AdminUsersView() {
     role: 'BRANCH_MANAGER',
     branchId: '',
   });
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim().toLowerCase());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -243,6 +247,13 @@ export function AdminUsersView() {
     },
   });
 
+  useTrackGlobalLoading(
+    createMutation.isPending ||
+      assignBranchMutation.isPending ||
+      toggleStatusMutation.isPending ||
+      deleteMutation.isPending
+  );
+
   const openCreateManagerModal = () => {
     setFormData({
       fullName: '',
@@ -352,7 +363,7 @@ export function AdminUsersView() {
       key: 'role',
       header: locale === 'en' ? 'Role' : 'Vai Trò',
       className: 'px-5 py-4 whitespace-nowrap',
-      render: (u) => <RoleBadge role={u.role} />,
+      render: (u) => <RoleBadge role={u.role} hideIcon />,
     },
     {
       key: 'branch',
@@ -387,17 +398,10 @@ export function AdminUsersView() {
         const isActive = u.isActive !== false;
         return (
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-              isActive
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-red-50 text-red-700 border border-red-200'
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
+              isActive ? ACTIVE_STATUS_STYLES.ACTIVE : ACTIVE_STATUS_STYLES.INACTIVE
             }`}
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isActive ? 'bg-emerald-500' : 'bg-red-500'
-              }`}
-            />
             {isActive
               ? locale === 'en'
                 ? 'Active'
@@ -412,6 +416,7 @@ export function AdminUsersView() {
     {
       key: 'actions',
       header: locale === 'en' ? 'Actions' : 'Thao Tác',
+      stickyRight: true,
       headerClassName: 'text-right px-5 py-3.5',
       className: 'px-5 py-4 text-right whitespace-nowrap',
       render: (u) => {
@@ -425,12 +430,10 @@ export function AdminUsersView() {
                 branchId: u.branchId || u.branch?.id || branches[0]?.id || '',
               })
             }
-            editLabel={locale === 'en' ? 'Assign' : 'Phân quyền'}
+            editTitle={locale === 'en' ? 'Assign role & branch' : 'Phân quyền & gán chi nhánh'}
             onToggleStatus={!isSelf ? () => setTogglingUser(u) : undefined}
             isActive={isActive}
             toggleMode="lock"
-            activeToggleLabel={locale === 'en' ? 'Lock' : 'Khóa'}
-            inactiveToggleLabel={locale === 'en' ? 'Unlock' : 'Mở khóa'}
             onDelete={!isSelf ? () => setDeletingUser(u) : undefined}
             deleteTitle={locale === 'en' ? 'Delete user' : 'Xóa tài khoản'}
           />
@@ -480,87 +483,63 @@ export function AdminUsersView() {
         toolbar={
           <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {[
+              <FilterPills<'ALL' | Role>
+                value={roleTab}
+                onChange={(next) => {
+                  setRoleTab(next);
+                  setPage(1);
+                }}
+                items={[
                   {
-                    id: 'ALL' as const,
+                    id: 'ALL',
                     label: locale === 'en' ? 'All Users' : 'Tất cả',
                     count: counts.ALL,
                   },
                   {
-                    id: 'CUSTOMER' as const,
+                    id: 'CUSTOMER',
                     label: t.roles.CUSTOMER,
                     count: counts.CUSTOMER,
                   },
                   {
-                    id: 'B2B' as const,
+                    id: 'B2B',
                     label: t.roles.B2B,
                     count: counts.B2B,
                   },
                   {
-                    id: 'STAFF' as const,
+                    id: 'STAFF',
                     label: t.roles.STAFF,
                     count: counts.STAFF,
                   },
                   {
-                    id: 'BRANCH_MANAGER' as const,
+                    id: 'BRANCH_MANAGER',
                     label: t.roles.BRANCH_MANAGER,
                     count: counts.BRANCH_MANAGER,
                   },
                   {
-                    id: 'ADMIN' as const,
+                    id: 'ADMIN',
                     label: t.roles.ADMIN,
                     count: counts.ADMIN,
                   },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setRoleTab(tab.id);
-                      setPage(1);
-                    }}
-                    className={`px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                      roleTab === tab.id
-                        ? 'bg-[#231812] text-white'
-                        : 'bg-[#F8F7F4] text-stone-600 hover:text-[#231812]'
-                    }`}
-                  >
-                    {tab.label} ({formatNumber(tab.count)})
-                  </button>
-                ))}
-              </div>
+                ]}
+              />
 
-              <div className="w-full sm:w-56">
-                <Select
-                  value={branchFilter}
-                  onValueChange={(val) => {
-                    setBranchFilter(val);
+              {globalBranchId === 'ALL' && (
+                <button
+                  type="button"
+                  aria-pressed={onlyUnassigned}
+                  onClick={() => {
+                    setOnlyUnassigned((prev) => !prev);
                     setPage(1);
                   }}
+                  className={`inline-flex h-8 sm:h-9 shrink-0 items-center rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    onlyUnassigned
+                      ? 'border-[#231812] bg-[#231812] text-white'
+                      : 'border-stone-200/80 bg-[#F8F7F4] text-stone-600 hover:border-stone-300 hover:text-[#231812]'
+                  }`}
                 >
-                  <SelectTrigger aria-label="Filter users by branch" className="h-9 bg-[#F8F7F4]">
-                    <SelectValue
-                      placeholder={
-                        locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh gán'
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">
-                      {locale === 'en' ? 'All Assigned Branches' : 'Tất cả chi nhánh'}
-                    </SelectItem>
-                    <SelectItem value="UNASSIGNED">
-                      {locale === 'en' ? 'Unassigned / Non-branch' : 'Chưa gán chi nhánh'}
-                    </SelectItem>
-                    {branches.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
-                        {getLocalizedBranchName(b, locale)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                  {locale === 'en' ? 'Unassigned' : 'Chưa gán chi nhánh'}
+                </button>
+              )}
             </div>
 
             <div className="relative w-full lg:w-72 shrink-0">
@@ -568,7 +547,10 @@ export function AdminUsersView() {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={
                   locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
                 }
@@ -617,13 +599,12 @@ export function AdminUsersView() {
       </AdminListShell>
 
       {/* Create User Account Modal */}
-      <PortalModal
+      <PortalDialog
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
         title={
           locale === 'en' ? 'Create New User Account' : 'Tạo Tài Khoản Người Dùng / Manager'
         }
-        icon={<UserPlus className="w-4 h-4" />}
         maxWidth="md"
         formId="create-user-form"
         isPending={createMutation.isPending}
@@ -714,13 +695,11 @@ export function AdminUsersView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="STAFF">{t.roles.STAFF} (STAFF)</SelectItem>
-                  <SelectItem value="BRANCH_MANAGER">
-                    {t.roles.BRANCH_MANAGER} (BRANCH_MANAGER)
-                  </SelectItem>
-                  <SelectItem value="B2B">{t.roles.B2B} (B2B)</SelectItem>
-                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER} (CUSTOMER)</SelectItem>
-                  <SelectItem value="ADMIN">{t.roles.ADMIN} (ADMIN)</SelectItem>
+                  <SelectItem value="STAFF">{t.roles.STAFF}</SelectItem>
+                  <SelectItem value="BRANCH_MANAGER">{t.roles.BRANCH_MANAGER}</SelectItem>
+                  <SelectItem value="B2B">{t.roles.B2B}</SelectItem>
+                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER}</SelectItem>
+                  <SelectItem value="ADMIN">{t.roles.ADMIN}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -753,10 +732,10 @@ export function AdminUsersView() {
             )}
           </div>
         </form>
-      </PortalModal>
+      </PortalDialog>
 
       {/* Edit User Role & Assigned Branch Modal */}
-      <PortalModal
+      <PortalDialog
         open={Boolean(editingUser)}
         onOpenChange={(next) => !next && setEditingUser(null)}
         title={
@@ -765,7 +744,6 @@ export function AdminUsersView() {
             : 'Phân Quyền & Gán Chi Nhánh Phụ Trách'
         }
         description={editingUser?.email}
-        icon={<ShieldCheck className="w-4 h-4" />}
         maxWidth="md"
         formId="edit-user-form"
         isPending={assignBranchMutation.isPending}
@@ -813,13 +791,11 @@ export function AdminUsersView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER} (CUSTOMER)</SelectItem>
-                  <SelectItem value="B2B">{t.roles.B2B} (B2B)</SelectItem>
-                  <SelectItem value="STAFF">{t.roles.STAFF} (STAFF)</SelectItem>
-                  <SelectItem value="BRANCH_MANAGER">
-                    {t.roles.BRANCH_MANAGER} (BRANCH_MANAGER)
-                  </SelectItem>
-                  <SelectItem value="ADMIN">{t.roles.ADMIN} (ADMIN)</SelectItem>
+                  <SelectItem value="CUSTOMER">{t.roles.CUSTOMER}</SelectItem>
+                  <SelectItem value="B2B">{t.roles.B2B}</SelectItem>
+                  <SelectItem value="STAFF">{t.roles.STAFF}</SelectItem>
+                  <SelectItem value="BRANCH_MANAGER">{t.roles.BRANCH_MANAGER}</SelectItem>
+                  <SelectItem value="ADMIN">{t.roles.ADMIN}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -854,10 +830,10 @@ export function AdminUsersView() {
             )}
           </form>
         )}
-      </PortalModal>
+      </PortalDialog>
 
-      {/* Lock / Unlock Account ConfirmDialog */}
-      <ConfirmDialog
+      {/* Lock / Unlock Account AlertDialog */}
+      <PortalAlertDialog
         open={Boolean(togglingUser)}
         title={
           togglingUser?.isActive !== false
@@ -890,8 +866,8 @@ export function AdminUsersView() {
         }
       />
 
-      {/* Delete User ConfirmDialog */}
-      <ConfirmDialog
+      {/* Delete User AlertDialog */}
+      <PortalAlertDialog
         open={Boolean(deletingUser)}
         title={locale === 'en' ? 'Delete User Account?' : 'Xác nhận xóa tài khoản?'}
         subtitle={deletingUser?.email}

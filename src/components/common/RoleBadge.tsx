@@ -15,6 +15,8 @@ import { cn } from '@/utils/cn';
 export interface RoleBadgeProps {
   role: Role;
   compact?: boolean;
+  /** Hide role icon inside portal tables/headers (keeps storefront Header unchanged). */
+  hideIcon?: boolean;
   className?: string;
 }
 
@@ -26,21 +28,27 @@ const ROLE_STYLES: Record<Role, string> = {
   CUSTOMER: 'bg-stone-100 text-stone-700 border-stone-200',
 };
 
-export function RoleBadge({ role, compact = false, className }: RoleBadgeProps) {
+export function RoleBadge({
+  role,
+  compact = false,
+  hideIcon = false,
+  className,
+}: RoleBadgeProps) {
   const { t } = useTranslation();
 
-  const icon =
-    role === 'ADMIN' ? (
-      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-    ) : role === 'BRANCH_MANAGER' ? (
-      <Building2 className="w-3.5 h-3.5 shrink-0" />
-    ) : role === 'STAFF' ? (
-      <Store className="w-3.5 h-3.5 shrink-0" />
-    ) : role === 'B2B' ? (
-      <Briefcase className="w-3.5 h-3.5 shrink-0" />
-    ) : (
-      <UserIcon className="w-3.5 h-3.5 shrink-0" />
-    );
+  const icon = hideIcon
+    ? null
+    : role === 'ADMIN' ? (
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+      ) : role === 'BRANCH_MANAGER' ? (
+        <Building2 className="w-3.5 h-3.5 shrink-0" />
+      ) : role === 'STAFF' ? (
+        <Store className="w-3.5 h-3.5 shrink-0" />
+      ) : role === 'B2B' ? (
+        <Briefcase className="w-3.5 h-3.5 shrink-0" />
+      ) : (
+        <UserIcon className="w-3.5 h-3.5 shrink-0" />
+      );
 
   const label = compact && role === 'B2B' ? t.roles.b2bPartnerBadge : t.roles[role] || role;
 

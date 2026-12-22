@@ -4,6 +4,7 @@ import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
 import { toast } from 'sonner';
 import {
   Award,
@@ -28,9 +29,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { b2bRfqApi } from '@/services/b2bRfqService';
-import { B2B_RFQ_STATUS_BADGE_STYLES as STATUS_BADGE_MAP } from '@/constants/b2bRfq';
+import { B2B_RFQ_STATUSES, B2B_RFQ_STATUS_BADGE_STYLES as STATUS_BADGE_MAP } from '@/constants/b2bRfq';
 import { B2bSubNav } from '@/components/storefront/B2bSubNav';
-import { ConfirmDialog, EmptyState } from '@/components/common';
+import { FilterPills, PortalAlertDialog, EmptyState } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { useMounted } from '@/hooks/useMounted';
 import { REALTIME_EVENTS } from '@/lib/socket';
@@ -310,30 +311,19 @@ function B2bRfqCard({ rfq, canCancel = false, onRequestCancel }: B2bRfqCardProps
         </div>
       ) : null}
 
-      {/* Prominent Admin Reply / Quote Highlight Box (adminNote) */}
-      <div
-        className={`rounded-2xl border p-4 space-y-1.5 ${
-          hasAdminNote
-            ? 'bg-gradient-to-r from-amber-50/90 to-orange-50/70 border-amber-300/90'
-            : 'bg-stone-50/80 border-stone-200/80'
-        }`}
-      >
+      {/* Admin Reply / Quote Block (adminNote) */}
+      <div className="border-t border-stone-200 pt-4 space-y-1.5">
         <p
-          className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${
+          className={`text-xs font-bold ${
             hasAdminNote ? 'text-[#B45309]' : 'text-stone-500'
           }`}
         >
-          {hasAdminNote ? (
-            <Sparkles className="w-4 h-4 text-[#F37021]" />
-          ) : (
-            <MessageSquareQuote className="w-4 h-4" />
-          )}
-          <span>{t.b2bRfq.adminNoteBoxTitle}</span>
+          {t.b2bRfq.adminNoteBoxTitle}
         </p>
 
         <p
           className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
-            hasAdminNote ? 'font-semibold text-[#231812]' : 'text-stone-500 italic'
+            hasAdminNote ? 'font-medium text-[#231812]' : 'text-stone-500 italic'
           }`}
         >
           {hasAdminNote ? rfq.adminNote : t.b2bRfq.adminNoteEmpty}
@@ -362,6 +352,7 @@ function B2bRequestsViewInner() {
     initialCode && initialEmail ? { code: initialCode, email: initialEmail } : null
   );
   const [rfqToCancel, setRfqToCancel] = useState<B2bRfq | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | B2bRfqStatus>('ALL');
 
   const authReady = Boolean(mounted && isHydrated);
 
@@ -385,6 +376,19 @@ function B2bRequestsViewInner() {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }, [myRfqs]);
+
+  const filteredMyRfqs = useMemo(() => {
+    if (statusFilter === 'ALL') return sortedMyRfqs;
+    return sortedMyRfqs.filter((r) => r.status === statusFilter);
+  }, [sortedMyRfqs, statusFilter]);
+
+  const myRfqStatusCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: sortedMyRfqs.length };
+    for (const r of sortedMyRfqs) {
+      counts[r.status] = (counts[r.status] || 0) + 1;
+    }
+    return counts;
+  }, [sortedMyRfqs]);
 
   const {
     data: trackedRfq,
@@ -414,6 +418,8 @@ function B2bRequestsViewInner() {
       toast.error(getApiErrorMessage(err, t.b2bRfq.cancelErrorToast));
     },
   });
+
+  useTrackGlobalLoading(cancelMutation.isPending);
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -605,8 +611,17 @@ function B2bRequestsViewInner() {
                 </Link>
               </div>
             ) : isLoadingMyRfqs ? (
-              <div className="rounded-3xl bg-white border border-[#EFE4D8] p-12 flex justify-center">
-                <Loader2 className="w-7 h-7 animate-spin text-[#F37021]" />
+              <div className="space-y-4">
+                {[1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-56 rounded-2xl bg-white border border-stone-200 p-6 animate-pulse space-y-4"
+                  >
+                    <div className="h-5 w-48 bg-stone-200 rounded" />
+                    <div className="h-14 w-full bg-stone-100 rounded-xl" />
+                    <div className="h-10 w-2/3 bg-stone-100 rounded" />
+                  </div>
+                ))}
               </div>
             ) : sortedMyRfqs.length === 0 ? (
               <EmptyState
@@ -625,21 +640,41 @@ function B2bRequestsViewInner() {
               />
             ) : (
               <div className="space-y-5">
-                {sortedMyRfqs.map((rfq) => (
-                  <B2bRfqCard
-                    key={rfq.id}
-                    rfq={rfq}
-                    canCancel={rfq.status === 'NEW'}
-                    onRequestCancel={setRfqToCancel}
+                <FilterPills<'ALL' | B2bRfqStatus>
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  items={[
+                    { id: 'ALL', label: t.b2bRfq.filterAll, count: myRfqStatusCounts.ALL || 0 },
+                    ...B2B_RFQ_STATUSES.map((st) => ({
+                      id: st,
+                      label: t.b2bRfq.statuses[st],
+                      count: myRfqStatusCounts[st] || 0,
+                    })),
+                  ]}
+                />
+                {filteredMyRfqs.length === 0 ? (
+                  <EmptyState
+                    icon={<ClipboardList className="w-6 h-6" />}
+                    title={t.b2bRfq.emptyTitle}
+                    description={t.b2bRfq.emptyDesc}
                   />
-                ))}
+                ) : (
+                  filteredMyRfqs.map((rfq) => (
+                    <B2bRfqCard
+                      key={rfq.id}
+                      rfq={rfq}
+                      canCancel={rfq.status === 'NEW'}
+                      onRequestCancel={setRfqToCancel}
+                    />
+                  ))
+                )}
               </div>
             )}
           </div>
         </div>
       </section>
 
-      <ConfirmDialog
+      <PortalAlertDialog
         open={Boolean(rfqToCancel)}
         title={t.b2bRfq.cancelDialogTitle}
         subtitle={rfqToCancel ? `${rfqToCancel.rfqCode || rfqToCancel.id} • ${rfqToCancel.companyName}` : undefined}
