@@ -871,7 +871,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                           {locale === 'en' ? 'Realtime Alerts' : 'Thông Báo Vận Hành'}
                         </span>
                         <span className="text-[11px] font-medium text-orange-700 tabular-nums">
-                          {unreadNotifCount} {locale === 'en' ? 'unread' : 'chÆ°a đọc'} /{' '}
+                          {unreadNotifCount} {locale === 'en' ? 'unread' : 'chưa đọc'} /{' '}
                           {totalNotifCount} {locale === 'en' ? 'total' : 'tổng'}
                         </span>
                       </div>
