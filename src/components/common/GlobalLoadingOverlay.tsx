@@ -35,7 +35,7 @@ export function GlobalLoadingOverlay() {
   if (!mounted || !isVisible) return null;
 
   const displayMessage =
-    message || (locale === 'en' ? 'Processing...' : 'Äang xá»­ lÃ½...');
+    message || (locale === 'en' ? 'Processing...' : 'Đang xử lý...');
 
   return createPortal(
     <div
