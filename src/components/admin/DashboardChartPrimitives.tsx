@@ -3,9 +3,12 @@
 import React from 'react';
 import { BarChart3 } from 'lucide-react';
 import { formatCurrencyVND, formatNumber } from '@/utils/format';
-import { REVENUE_CHANNEL_COLORS } from '@/utils/dashboardCharts';
+import {
+  REVENUE_CHANNEL_COLORS,
+  STORAGE_DONUT_COLORS,
+} from '@/utils/dashboardCharts';
 
-export { REVENUE_CHANNEL_COLORS };
+export { REVENUE_CHANNEL_COLORS, STORAGE_DONUT_COLORS };
 
 /**
  * High-contrast, colorblind-friendly chart palette aligned with Cobi Bread warm bakery identity
@@ -31,12 +34,6 @@ export const CATEGORY_DONUT_COLORS = [
   '#7C3AED',
   '#231812',
 ] as const;
-
-export const STORAGE_DONUT_COLORS: Record<string, string> = {
-  FRESH: '#0F766E',
-  FROZEN: '#0284C7',
-  AMBIENT: '#D97706',
-};
 
 /**
  * Compact VND axis tick formatter — prevents duplicate "0M" ticks when revenue < 1,000,000 VND

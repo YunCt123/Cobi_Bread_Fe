@@ -53,6 +53,112 @@ export function normalizeRevenueChartSeries(
   });
 }
 
+export const STORAGE_DONUT_COLORS: Record<string, string> = {
+  FRESH: '#0F766E',
+  FROZEN: '#0284C7',
+  AMBIENT: '#D97706',
+};
+
+const STORAGE_FALLBACK_COLOR = '#64748B';
+
+export function getStorageDonutColor(storageType: string): string {
+  return STORAGE_DONUT_COLORS[storageType] ?? STORAGE_FALLBACK_COLOR;
+}
+
+export interface StorageDonutInputItem {
+  storageType: string;
+  revenue: number;
+  percentage?: number;
+  labelVi?: string;
+  labelEn?: string;
+}
+
+export type StorageDonutSlice<T extends StorageDonutInputItem> = T & {
+  revenue: number;
+  percentage: number;
+  color: string;
+};
+
+/**
+ * Prepares storage mix donut slices & legend items:
+ * - Zero-revenue groups are omitted from `slices` so 0% never draws an arc or gap.
+ * - Colors map strictly by `storageType` (never array index).
+ * - Preserves BE percentages when provided, otherwise uses largest-remainder rounding to 100.0%.
+ * - Sets `paddingAngle = 0` when only 1 non-zero slice exists so the ring renders cleanly closed.
+ */
+export function prepareStorageDonutSlices<T extends StorageDonutInputItem>(
+  items: readonly T[]
+): {
+  slices: Array<StorageDonutSlice<T>>;
+  legendItems: Array<StorageDonutSlice<T>>;
+  totalRevenue: number;
+  hasData: boolean;
+  paddingAngle: number;
+} {
+  const normalized = items.map((item) => ({
+    ...item,
+    revenue: toFiniteNonNeg(item.revenue),
+    rawPct: item.percentage !== undefined && Number.isFinite(Number(item.percentage))
+      ? toFiniteNonNeg(item.percentage)
+      : 0,
+    color: getStorageDonutColor(item.storageType),
+  }));
+
+  const totalRevenue = normalized.reduce((sum, item) => sum + item.revenue, 0);
+  if (totalRevenue <= 0) {
+    const legendItems = normalized.map(({ rawPct, ...rest }) => {
+      void rawPct;
+      return { ...(rest as unknown as T), revenue: 0, percentage: 0, color: rest.color };
+    });
+    return {
+      slices: [],
+      legendItems,
+      totalRevenue: 0,
+      hasData: false,
+      paddingAngle: 0,
+    };
+  }
+
+  const hasProvidedPct = normalized.some((item) => item.revenue > 0 && item.rawPct > 0);
+  let percentages: number[];
+  if (hasProvidedPct) {
+    percentages = normalized.map((item) => (item.revenue > 0 ? Number(item.rawPct.toFixed(1)) : 0));
+  } else {
+    const rawTenths = normalized.map((item) => (item.revenue / totalRevenue) * 1000);
+    const floored = rawTenths.map((v) => Math.floor(v));
+    let remainder = 1000 - floored.reduce((a, b) => a + b, 0);
+    const order = rawTenths
+      .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < order.length && remainder > 0; i += 1) {
+      if (normalized[order[i].idx].revenue > 0) {
+        floored[order[i].idx] += 1;
+        remainder -= 1;
+      }
+    }
+    percentages = floored.map((v) => Number((v / 10).toFixed(1)));
+  }
+
+  const legendItems: Array<StorageDonutSlice<T>> = normalized.map(({ rawPct, ...rest }, idx) => {
+    void rawPct;
+    return {
+      ...(rest as unknown as T),
+      revenue: rest.revenue,
+      percentage: percentages[idx] ?? 0,
+      color: rest.color,
+    };
+  });
+
+  const slices = legendItems.filter((item) => item.revenue > 0);
+  return {
+    slices,
+    legendItems,
+    totalRevenue,
+    hasData: slices.length > 0,
+    paddingAngle: slices.length > 1 ? 3 : 0,
+  };
+}
+
 export function computeRevenueSeriesTotals(points: readonly RevenueSeriesPoint[]): {
   total: number;
   retail: number;

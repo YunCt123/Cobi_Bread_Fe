@@ -61,11 +61,9 @@ import {
   DASHBOARD_CHART_COLORS,
   DashboardChartTooltip,
   REVENUE_CHANNEL_COLORS,
-  STORAGE_DONUT_COLORS,
   formatCompactVndAxis,
 } from '@/components/admin/DashboardChartPrimitives';
-
-const STORAGE_COLORS = ['#0F766E', '#0284C7', '#D97706'];
+import { prepareStorageDonutSlices } from '@/utils/dashboardCharts';
 
 export function ManagerDashboardView() {
   const router = useRouter();
@@ -182,6 +180,7 @@ export function ManagerDashboardView() {
   const activeSourceLabel =
     sourceFilterOptions.find((opt) => opt.id === source)?.label ?? t.b2bRevenue.sourceAll;
   const storageBreakdownSeries = analytics?.storageBreakdown ?? [];
+  const storageDonut = prepareStorageDonutSlices(storageBreakdownSeries);
   const orderStatusBreakdown = analytics?.orderStatusBreakdown ?? [];
   const paymentMethodBreakdown = analytics?.paymentMethodBreakdown ?? [];
   const recentOrders = analytics?.recentOrders ?? [];
@@ -601,7 +600,7 @@ export function ManagerDashboardView() {
 
             {!mounted || isLoading ? (
               <div className="h-72 rounded-xl bg-stone-100 animate-pulse" />
-            ) : storageBreakdownSeries.every((s) => Number(s.revenue || 0) === 0) ? (
+            ) : !storageDonut.hasData ? (
               <div className="h-72">
                 <ChartEmptyState
                   message={
@@ -618,7 +617,7 @@ export function ManagerDashboardView() {
                 </div>
 
                 <div className="sm:col-span-6 space-y-3">
-                  {storageBreakdownSeries.map((entry, idx) => (
+                  {storageDonut.legendItems.map((entry) => (
                     <div
                       key={entry.storageType}
                       className="flex items-center justify-between gap-2 text-xs"
@@ -626,11 +625,7 @@ export function ManagerDashboardView() {
                       <span className="inline-flex items-center gap-2 min-w-0 font-semibold text-[#231812]">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor:
-                              STORAGE_DONUT_COLORS[entry.storageType] ||
-                              STORAGE_COLORS[idx % STORAGE_COLORS.length],
-                          }}
+                          style={{ backgroundColor: entry.color }}
                         />
                         <span className="truncate">
                           {locale === 'en' ? entry.labelEn : entry.labelVi}
