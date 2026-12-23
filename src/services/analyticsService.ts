@@ -511,14 +511,29 @@ export const analyticsService = {
       asRecordArray(raw.revenueSeries ?? raw.dailyRevenue ?? raw.revenueByDay)
     );
 
-    const rawStorageItems = asRecordArray(raw.storageBreakdown).map((rs) => ({
-      storageType: (rs.storageType as StorageType) || 'FRESH',
-      labelVi: String(rs.labelVi ?? rs.storageType ?? ''),
-      labelEn: String(rs.labelEn ?? rs.storageType ?? ''),
-      revenue: toSafeNum(rs.revenue, 0),
-      units: toSafeNum(rs.units ?? rs.quantity, 0),
-      percentage: toSafeNum(rs.percentage, 0),
-    }));
+    const storageLabelMap: Record<StorageType, { vi: string; en: string }> = {
+      FRESH: { vi: 'Bánh tươi (0–10°C)', en: 'Fresh (0–10°C)' },
+      FROZEN: { vi: 'Đông lạnh (-18°C)', en: 'Frozen (-18°C)' },
+      AMBIENT: { vi: 'Nhiệt độ phòng', en: 'Ambient' },
+    };
+
+    const rawStorageItems = asRecordArray(
+      raw.storageTypeBreakdown ?? raw.storageBreakdown
+    ).map((rs) => {
+      const storageType = (rs.storageType as StorageType) || 'FRESH';
+      const fallbackLabels = storageLabelMap[storageType] ?? storageLabelMap.FRESH;
+      return {
+        storageType,
+        labelVi:
+          typeof rs.labelVi === 'string' && rs.labelVi ? rs.labelVi : fallbackLabels.vi,
+        labelEn:
+          typeof rs.labelEn === 'string' && rs.labelEn ? rs.labelEn : fallbackLabels.en,
+        revenue: toSafeNum(rs.revenue, 0),
+        units: toSafeNum(rs.quantitySold ?? rs.units ?? rs.quantity, 0),
+        stockQuantity: toSafeNum(rs.stockQuantity, 0),
+        percentage: toSafeNum(rs.percentage, 0),
+      };
+    });
     const storagePercentages = computeSharePercentages(rawStorageItems);
     const storageBreakdown = rawStorageItems.map((item, idx) => ({
       ...item,
@@ -532,6 +547,9 @@ export const analyticsService = {
     const paymentMethodBreakdown = mapPaymentMethodBreakdown(
       asRecordArray(raw.paymentMethodBreakdown)
     );
+    const recentOrders = Array.isArray(raw.recentOrders)
+      ? mapRecentOrders(asRecordArray(raw.recentOrders))
+      : undefined;
 
     return {
       days: toSafeNum(raw.days, days),
@@ -545,7 +563,9 @@ export const analyticsService = {
       sourceBreakdown,
       kpis: {
         todayRevenue: toSafeNum(rawKpis?.todayRevenue ?? raw.todayRevenue, 0),
+        todayOrders: toSafeNum(rawKpis?.todayOrders ?? raw.todayOrders, 0),
         periodRevenue: toSafeNum(rawKpis?.periodRevenue ?? rawKpis?.totalRevenue, 0),
+        totalOrders: toSafeNum(rawKpis?.totalOrders ?? raw.totalOrders, 0),
         pendingOrdersCount: toSafeNum(rawKpis?.pendingOrdersCount, 0),
         shippingOrdersCount: toSafeNum(rawKpis?.shippingOrdersCount, 0),
         completedOrdersCount: toSafeNum(
@@ -575,6 +595,7 @@ export const analyticsService = {
       paymentMethodBreakdown,
       storageBreakdown,
       topProducts,
+      recentOrders,
     };
   },
 };

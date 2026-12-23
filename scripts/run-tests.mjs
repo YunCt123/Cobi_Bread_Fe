@@ -75,3 +75,4 @@ requireFn(path.join(srcDir, '__tests__', 'csv-export.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'portal-global-search.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'dashboard-filter-links.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'manager-staff.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'branch-analytics-mapping.test.ts'));

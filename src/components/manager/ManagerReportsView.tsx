@@ -272,8 +272,17 @@ export function ManagerReportsView() {
       Number(o.totalAmount ?? 0),
     ]);
 
+    const branchSlug = (
+      analytics?.branchName ||
+      user?.branch?.name ||
+      'branch'
+    )
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd');
+
     downloadCsvFile(
-      buildReportCsvFilename(`cobi-bread-orders-${days}d`),
+      buildReportCsvFilename(`cobi-bread-${branchSlug}-orders-${days}d`),
       headers,
       rows
     );
@@ -298,8 +307,17 @@ export function ManagerReportsView() {
       Number(d.revenue ?? 0),
     ]);
 
+    const branchSlug = (
+      analytics?.branchName ||
+      user?.branch?.name ||
+      'branch'
+    )
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd');
+
     downloadCsvFile(
-      buildReportCsvFilename(`cobi-bread-daily-revenue-${days}d`),
+      buildReportCsvFilename(`cobi-bread-${branchSlug}-revenue-${days}d`),
       headers,
       rows
     );
