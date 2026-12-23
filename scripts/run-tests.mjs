@@ -72,3 +72,4 @@ requireFn(path.join(srcDir, '__tests__', 'check-ui-standards.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'todo-ui-round.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'accessibility-helpers.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'csv-export.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'portal-global-search.test.ts'));

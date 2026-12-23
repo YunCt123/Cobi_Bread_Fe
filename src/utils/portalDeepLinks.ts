@@ -33,3 +33,7 @@ export function buildPortalProductLink(productRef: string): string {
 export function buildPortalRfqLink(rfqRef: string): string {
   return `/admin/b2b-rfq?highlight=${encodeURIComponent(rfqRef)}`;
 }
+
+export function buildPortalUserLink(userRef: string): string {
+  return `/admin/users?highlight=${encodeURIComponent(userRef)}`;
+}

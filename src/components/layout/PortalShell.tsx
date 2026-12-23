@@ -63,6 +63,7 @@ import {
 } from '@/components/ui/select';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { GlobalLoadingOverlay } from '@/components/common/GlobalLoadingOverlay';
+import { PortalGlobalSearch } from '@/components/common/PortalGlobalSearch';
 import {
   useTranslation,
   getLocalizedBranchName,
@@ -861,8 +862,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             </nav>
           </div>
 
-          {/* Right: Language Switcher + Notification Bell + User Profile */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Right: Global Search + Language Switcher + Notification Bell + User Profile */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <PortalGlobalSearch
+              roleMode={roleMode}
+              branchId={user?.branchId || undefined}
+            />
+
             {/* VI | EN Language Switcher */}
             <div
               className="inline-flex items-center bg-[#F8F7F4] rounded-xl p-0.5 border border-black/5"
