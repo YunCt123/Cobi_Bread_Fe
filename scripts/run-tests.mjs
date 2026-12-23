@@ -77,3 +77,4 @@ requireFn(path.join(srcDir, '__tests__', 'dashboard-filter-links.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'manager-staff.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'branch-analytics-mapping.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'near-expiry-discount.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'dashboard-charts.test.ts'));

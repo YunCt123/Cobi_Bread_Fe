@@ -22,8 +22,10 @@ import {
   CATEGORY_DONUT_COLORS,
   DASHBOARD_CHART_COLORS,
   DashboardChartTooltip,
+  REVENUE_CHANNEL_COLORS,
   formatCompactVndAxis,
 } from '@/components/admin/DashboardChartPrimitives';
+import { normalizeRevenueChartSeries } from '@/utils/dashboardCharts';
 import type { AnalyticsRevenueSource } from '@/types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -43,21 +45,45 @@ export function AdminRevenueAreaChart({
   locale: 'vi' | 'en';
   sourceLabels: { retail: string; pos: string; b2b: string };
 }) {
+  const normalizedData = React.useMemo(() => normalizeRevenueChartSeries(data), [data]);
+
+  const singleColor =
+    source === 'pos'
+      ? REVENUE_CHANNEL_COLORS.pos
+      : source === 'b2b'
+      ? REVENUE_CHANNEL_COLORS.b2b
+      : source === 'retail'
+      ? REVENUE_CHANNEL_COLORS.retail
+      : REVENUE_CHANNEL_COLORS.all;
+
+  const singleGradId =
+    source === 'pos'
+      ? 'url(#cobiPosGrad)'
+      : source === 'b2b'
+      ? 'url(#cobiB2bGrad)'
+      : source === 'retail'
+      ? 'url(#cobiRetailGrad)'
+      : 'url(#cobiAllGrad)';
+
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
+      <AreaChart data={normalizedData} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
         <defs>
-          <linearGradient id="cobiRevGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.32} />
-            <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.primary} stopOpacity={0.02} />
+          <linearGradient id="cobiAllGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={REVENUE_CHANNEL_COLORS.all} stopOpacity={0.22} />
+            <stop offset="95%" stopColor={REVENUE_CHANNEL_COLORS.all} stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id="cobiRetailGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={REVENUE_CHANNEL_COLORS.retail} stopOpacity={0.26} />
+            <stop offset="95%" stopColor={REVENUE_CHANNEL_COLORS.retail} stopOpacity={0.02} />
           </linearGradient>
           <linearGradient id="cobiPosGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.28} />
-            <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.teal} stopOpacity={0.02} />
+            <stop offset="5%" stopColor={REVENUE_CHANNEL_COLORS.pos} stopOpacity={0.24} />
+            <stop offset="95%" stopColor={REVENUE_CHANNEL_COLORS.pos} stopOpacity={0.02} />
           </linearGradient>
           <linearGradient id="cobiB2bGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.28} />
-            <stop offset="95%" stopColor={DASHBOARD_CHART_COLORS.blue} stopOpacity={0.02} />
+            <stop offset="5%" stopColor={REVENUE_CHANNEL_COLORS.b2b} stopOpacity={0.24} />
+            <stop offset="95%" stopColor={REVENUE_CHANNEL_COLORS.b2b} stopOpacity={0.02} />
           </linearGradient>
         </defs>
         <CartesianGrid
@@ -90,43 +116,45 @@ export function AdminRevenueAreaChart({
                 'b2bRevenue',
               ]}
               unitSuffix={locale === 'en' ? 'orders' : 'đơn'}
+              showTotalLabel={locale === 'en' ? 'Total' : 'Tổng'}
             />
           }
         />
         <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
         {hasChannelSeries ? (
           <>
+            {/* Unstacked linear series so b2b=0 always renders flat on y=0 and zero overshoot peaks appear */}
             <Area
-              type="monotone"
-              stackId="channels"
+              type="linear"
               dataKey="retailRevenue"
               name={sourceLabels.retail}
-              stroke={DASHBOARD_CHART_COLORS.primary}
+              stroke={REVENUE_CHANNEL_COLORS.retail}
               strokeWidth={2}
-              fill="url(#cobiRevGrad)"
+              activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff', fill: REVENUE_CHANNEL_COLORS.retail }}
+              fill="url(#cobiRetailGrad)"
             />
             <Area
-              type="monotone"
-              stackId="channels"
+              type="linear"
               dataKey="posRevenue"
               name={sourceLabels.pos}
-              stroke={DASHBOARD_CHART_COLORS.teal}
+              stroke={REVENUE_CHANNEL_COLORS.pos}
               strokeWidth={2}
+              activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff', fill: REVENUE_CHANNEL_COLORS.pos }}
               fill="url(#cobiPosGrad)"
             />
             <Area
-              type="monotone"
-              stackId="channels"
+              type="linear"
               dataKey="b2bRevenue"
               name={sourceLabels.b2b}
-              stroke={DASHBOARD_CHART_COLORS.blue}
+              stroke={REVENUE_CHANNEL_COLORS.b2b}
               strokeWidth={2}
+              activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff', fill: REVENUE_CHANNEL_COLORS.b2b }}
               fill="url(#cobiB2bGrad)"
             />
           </>
         ) : (
           <Area
-            type="monotone"
+            type="linear"
             dataKey="revenue"
             name={
               source === 'all'
@@ -135,23 +163,11 @@ export function AdminRevenueAreaChart({
                   : 'Tổng doanh thu'
                 : `${locale === 'en' ? 'Revenue' : 'Doanh thu'} (${activeSourceLabel})`
             }
-            stroke={
-              source === 'pos'
-                ? DASHBOARD_CHART_COLORS.teal
-                : source === 'b2b'
-                ? DASHBOARD_CHART_COLORS.blue
-                : DASHBOARD_CHART_COLORS.primary
-            }
+            stroke={singleColor}
             strokeWidth={2.5}
-            activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
+            activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff', fill: singleColor }}
             fillOpacity={1}
-            fill={
-              source === 'pos'
-                ? 'url(#cobiPosGrad)'
-                : source === 'b2b'
-                ? 'url(#cobiB2bGrad)'
-                : 'url(#cobiRevGrad)'
-            }
+            fill={singleGradId}
           />
         )}
       </AreaChart>
@@ -300,7 +316,7 @@ export function AdminTrafficLineChart({
         <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
         <Line
           yAxisId="left"
-          type="monotone"
+          type="linear"
           dataKey="visitors"
           name={locale === 'en' ? 'Visitors' : 'Lượt truy cập'}
           stroke={DASHBOARD_CHART_COLORS.violet}
@@ -310,7 +326,7 @@ export function AdminTrafficLineChart({
         />
         <Line
           yAxisId="right"
-          type="monotone"
+          type="linear"
           dataKey="orders"
           name={locale === 'en' ? 'Orders' : 'Đơn hàng'}
           stroke={DASHBOARD_CHART_COLORS.primary}

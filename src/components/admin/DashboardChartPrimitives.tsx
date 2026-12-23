@@ -3,6 +3,9 @@
 import React from 'react';
 import { BarChart3 } from 'lucide-react';
 import { formatCurrencyVND, formatNumber } from '@/utils/format';
+import { REVENUE_CHANNEL_COLORS } from '@/utils/dashboardCharts';
+
+export { REVENUE_CHANNEL_COLORS };
 
 /**
  * High-contrast, colorblind-friendly chart palette aligned with Cobi Bread warm bakery identity
@@ -74,13 +77,26 @@ export function DashboardChartTooltip({
   label,
   currencyKeys = ['revenue', 'paidRevenue'],
   unitSuffix = '',
-}: DashboardChartTooltipProps) {
+  showTotalLabel,
+}: DashboardChartTooltipProps & { showTotalLabel?: string }) {
   if (!active || !payload || payload.length === 0) return null;
 
+  const channelKeys = new Set(['retailRevenue', 'posRevenue', 'b2bRevenue']);
+  const isMultiChannel =
+    payload.length > 1 && payload.some((entry) => entry.dataKey && channelKeys.has(entry.dataKey));
+  const channelTotal = isMultiChannel
+    ? payload.reduce((sum, entry) => {
+        if (entry.dataKey && channelKeys.has(entry.dataKey)) {
+          return sum + Number(entry.value ?? 0);
+        }
+        return sum;
+      }, 0)
+    : null;
+
   return (
-    <div className="rounded-xl border border-stone-200 bg-white/98 px-3.5 py-2.5 shadow-lg backdrop-blur-sm text-xs space-y-1.5 min-w-[160px]">
+    <div className="rounded-xl border border-stone-200 bg-white/98 px-3.5 py-2.5 shadow-lg backdrop-blur-sm text-xs space-y-1.5 min-w-[175px]">
       {label ? (
-        <p className="font-bold text-[#231812] border-b border-stone-100 pb-1">{label}</p>
+        <p className="font-semibold text-[#231812] border-b border-stone-100 pb-1">{label}</p>
       ) : null}
       <div className="space-y-1">
         {payload.map((entry, idx) => {
@@ -109,6 +125,16 @@ export function DashboardChartTooltip({
             </div>
           );
         })}
+        {channelTotal !== null && (
+          <div className="flex items-center justify-between gap-4 pt-1.5 mt-1 border-t border-stone-100">
+            <span className="font-semibold text-[#231812]">
+              {showTotalLabel || 'Tổng'}
+            </span>
+            <span className="font-semibold text-[#231812] tabular-nums">
+              {formatCurrencyVND(channelTotal)}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
