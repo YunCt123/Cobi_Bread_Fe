@@ -38,7 +38,6 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth.store';
-import { useAdminScopeStore } from '@/stores/adminScope.store';
 import { usersApi, branchesApi } from '@/services';
 import { Branch, CreateUserInput, Role, User } from '@/types';
 import { useTranslation, getLocalizedBranchName } from '@/i18n';
@@ -59,14 +58,9 @@ export function AdminUsersView() {
   const { t, locale } = useTranslation();
 
   const [roleTab, setRoleTab] = useState<'ALL' | Role>('ALL');
-  const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
-  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
-  const branchFilter =
-    globalBranchId !== 'ALL'
-      ? globalBranchId
-      : onlyUnassigned
-      ? 'UNASSIGNED'
-      : 'ALL';
+  // Decoupled from Admin sidebar branch scope: Admin defaults to viewing ALL accounts system-wide.
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'LOCKED'>('ALL');
   const [searchDraft, setSearchDraft] = useState({
     base: highlightParam,
     value: highlightParam,
@@ -136,8 +130,15 @@ export function AdminUsersView() {
   const allUsers = usersRes?.data ?? [];
   const usersMeta = usersRes?.meta;
 
-  const filteredUsers = allUsers;
-  const paginatedUsers = allUsers;
+  // BE GET /users does not yet accept an `isActive` query parameter (whitelist strips it),
+  // so status filtering applies to the currently loaded server page and is labeled in the UI.
+  const filteredUsers = useMemo(() => {
+    if (statusFilter === 'ALL') return allUsers;
+    return allUsers.filter((u) =>
+      statusFilter === 'ACTIVE' ? u.isActive !== false : u.isActive === false
+    );
+  }, [allUsers, statusFilter]);
+  const paginatedUsers = filteredUsers;
   const safePage = usersMeta?.page ?? page;
 
   const counts = {
@@ -384,7 +385,7 @@ export function AdminUsersView() {
         if (u.role === 'ADMIN') {
           return (
             <span className="font-semibold text-purple-700">
-              {locale === 'en' ? 'All 5 Branches (HQ)' : 'Toàn bộ 5 chi nhánh'}
+              {locale === 'en' ? 'All Branches (HQ)' : 'Toàn hệ thống'}
             </span>
           );
         }
@@ -396,7 +397,11 @@ export function AdminUsersView() {
             </span>
           );
         }
-        return <span className="text-stone-400">---</span>;
+        return (
+          <span className="text-stone-500">
+            {locale === 'en' ? 'Unassigned' : 'Chưa gán chi nhánh'}
+          </span>
+        );
       },
     },
     {
@@ -436,7 +441,10 @@ export function AdminUsersView() {
             onEdit={() =>
               setEditingUser({
                 ...u,
-                branchId: u.branchId || u.branch?.id || branches[0]?.id || '',
+                branchId:
+                  u.branchId ||
+                  u.branch?.id ||
+                  (requiresBranchAssignment(u.role) ? branches[0]?.id || '' : null),
               })
             }
             editTitle={locale === 'en' ? 'Assign role & branch' : 'Phân quyền & gán chi nhánh'}
@@ -467,8 +475,8 @@ export function AdminUsersView() {
             }
             description={
               locale === 'en'
-                ? 'Provision Branch Manager and Staff accounts per store, review B2B partners, and manage account access.'
-                : 'Tạo tài khoản Quản lý / Nhân viên gán trực tiếp theo chi nhánh, theo dõi đối tác B2B, khóa/mở khóa và phân quyền.'
+                ? 'Manage all system accounts (Admin, Manager, Staff, B2B, Customer, and unassigned accounts).'
+                : 'Quản lý toàn bộ tài khoản toàn hệ thống (Admin, Quản lý, Nhân viên, B2B, Khách hàng và chưa gán chi nhánh).'
             }
             icon={<Users className="w-6 h-6" />}
             actionLabel={locale === 'en' ? 'Create Account' : 'Tạo tài khoản mới'}
@@ -490,8 +498,8 @@ export function AdminUsersView() {
           />
         }
         toolbar={
-          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-black/5 shadow-2xs space-y-2.5">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3">
               <FilterPills<'ALL' | Role>
                 value={roleTab}
                 onChange={(next) => {
@@ -505,19 +513,9 @@ export function AdminUsersView() {
                     count: counts.ALL,
                   },
                   {
-                    id: 'CUSTOMER',
-                    label: t.roles.CUSTOMER,
-                    count: counts.CUSTOMER,
-                  },
-                  {
-                    id: 'B2B',
-                    label: t.roles.B2B,
-                    count: counts.B2B,
-                  },
-                  {
-                    id: 'STAFF',
-                    label: t.roles.STAFF,
-                    count: counts.STAFF,
+                    id: 'ADMIN',
+                    label: t.roles.ADMIN,
+                    count: counts.ADMIN,
                   },
                   {
                     id: 'BRANCH_MANAGER',
@@ -525,47 +523,106 @@ export function AdminUsersView() {
                     count: counts.BRANCH_MANAGER,
                   },
                   {
-                    id: 'ADMIN',
-                    label: t.roles.ADMIN,
-                    count: counts.ADMIN,
+                    id: 'STAFF',
+                    label: t.roles.STAFF,
+                    count: counts.STAFF,
+                  },
+                  {
+                    id: 'B2B',
+                    label: t.roles.B2B,
+                    count: counts.B2B,
+                  },
+                  {
+                    id: 'CUSTOMER',
+                    label: t.roles.CUSTOMER,
+                    count: counts.CUSTOMER,
                   },
                 ]}
               />
 
-              {globalBranchId === 'ALL' && (
-                <button
-                  type="button"
-                  aria-pressed={onlyUnassigned}
-                  onClick={() => {
-                    setOnlyUnassigned((prev) => !prev);
-                    setPage(1);
-                  }}
-                  className={`inline-flex h-8 sm:h-9 shrink-0 items-center rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    onlyUnassigned
-                      ? 'border-[#231812] bg-[#231812] text-white'
-                      : 'border-stone-200/80 bg-[#F8F7F4] text-stone-600 hover:border-stone-300 hover:text-[#231812]'
-                  }`}
-                >
-                  {locale === 'en' ? 'Unassigned' : 'Chưa gán chi nhánh'}
-                </button>
-              )}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <div className="w-full sm:w-48">
+                  <Select
+                    value={branchFilter}
+                    onValueChange={(val) => {
+                      setBranchFilter(val);
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label={locale === 'en' ? 'Filter by branch' : 'Lọc theo chi nhánh'}
+                      className="h-9 sm:h-10 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">
+                        {locale === 'en' ? 'All branches' : 'Tất cả chi nhánh'}
+                      </SelectItem>
+                      <SelectItem value="UNASSIGNED">
+                        {locale === 'en' ? 'Unassigned' : 'Chưa gán chi nhánh'}
+                      </SelectItem>
+                      {branches.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {getLocalizedBranchName(b, locale)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="w-full sm:w-40">
+                  <Select
+                    value={statusFilter}
+                    onValueChange={(val) =>
+                      setStatusFilter(val as 'ALL' | 'ACTIVE' | 'LOCKED')
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label={locale === 'en' ? 'Filter by status' : 'Lọc theo trạng thái'}
+                      className="h-9 sm:h-10 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">
+                        {locale === 'en' ? 'All statuses' : 'Mọi trạng thái'}
+                      </SelectItem>
+                      <SelectItem value="ACTIVE">
+                        {locale === 'en' ? 'Active' : 'Đang hoạt động'}
+                      </SelectItem>
+                      <SelectItem value="LOCKED">
+                        {locale === 'en' ? 'Locked' : 'Đã khóa'}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="relative w-full sm:w-64 shrink-0">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchInput}
+                    onChange={(e) => {
+                      setSearchInput(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder={
+                      locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
+                    }
+                    className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div className="relative w-full lg:w-72 shrink-0">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  setPage(1);
-                }}
-                placeholder={
-                  locale === 'en' ? 'Search name, email, phone...' : 'Tìm theo họ tên, email, SĐT...'
-                }
-                className="h-9 sm:h-10 w-full pl-9 pr-4 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
-              />
-            </div>
+            {statusFilter !== 'ALL' && (
+              <p className="text-[11px] text-amber-700">
+                {locale === 'en'
+                  ? 'Filtering active/locked status within the current page (BE GET /users does not yet support server-side isActive filter).'
+                  : 'Đang lọc trạng thái trên trang hiện tại (BE GET /users chưa hỗ trợ lọc isActive phía máy chủ).'}
+              </p>
+            )}
           </div>
         }
       >

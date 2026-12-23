@@ -416,7 +416,11 @@ export function ManagerStaffView() {
             </div>
           }
           title={t.staffPortal.managerStaffTitle}
-          description={t.staffPortal.managerStaffDesc}
+          description={`${t.staffPortal.managerStaffDesc} ${
+            locale === 'en'
+              ? 'Customer, B2B, and unassigned accounts are managed by Admin.'
+              : 'Tài khoản Khách hàng, B2B và chưa gán chi nhánh do Admin quản lý.'
+          }`}
           icon={<Users className="w-5 h-5" aria-hidden="true" />}
           actionLabel={locale === 'en' ? 'Create Staff' : 'Tạo nhân viên'}
           actionIcon={<UserPlus className="w-4 h-4" aria-hidden="true" />}
