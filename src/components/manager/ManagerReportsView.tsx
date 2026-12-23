@@ -490,13 +490,14 @@ export function ManagerReportsView() {
               </div>
 
               <div className="relative w-56">
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="text"
                   value={searchInput}
+                  aria-label={locale === 'en' ? 'Search order code or customer' : 'Tìm mã đơn hoặc tên khách'}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={locale === 'en' ? 'Order code / customer...' : 'Mã đơn / tên khách...'}
-                  className="h-9 w-full pl-8 pr-3 rounded-xl bg-[#F8F7F4] border border-black/5 text-xs focus:outline-none focus:border-[#F37021]"
+                  className="h-9 w-full pl-8 pr-3 rounded-xl bg-stone-50 border border-black/5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 focus:border-orange-500"
                 />
               </div>
             </div>

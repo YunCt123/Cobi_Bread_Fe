@@ -337,37 +337,40 @@ export function StaffSalesReportView() {
 
           <div className="flex flex-wrap items-center gap-2">
             {mode === 'SINGLE' ? (
-              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
-                <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
+              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
+                <Calendar className="w-3.5 h-3.5 text-orange-600" aria-hidden="true" />
                 <input
                   type="date"
                   value={singleDate}
                   max={todayYmd}
+                  aria-label={locale === 'en' ? 'Report date' : 'Ngày báo cáo'}
                   onChange={(e) => setSingleDate(e.target.value)}
-                  className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                  className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                 />
               </label>
             ) : (
               <>
-                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
                   <span>{locale === 'en' ? 'From' : 'Từ'}</span>
                   <input
                     type="date"
                     value={fromDate}
                     max={toDate || todayYmd}
+                    aria-label={locale === 'en' ? 'From date' : 'Từ ngày'}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                    className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                   />
                 </label>
-                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
                   <span>{locale === 'en' ? 'To' : 'Đến'}</span>
                   <input
                     type="date"
                     value={toDate}
                     min={fromDate}
                     max={todayYmd}
+                    aria-label={locale === 'en' ? 'To date' : 'Đến ngày'}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                    className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                   />
                 </label>
               </>

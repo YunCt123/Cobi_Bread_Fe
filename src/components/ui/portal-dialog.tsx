@@ -1,6 +1,8 @@
 'use client';
 
 import React, {
+  useEffect,
+  useRef,
   type ComponentPropsWithRef,
   type HTMLAttributes,
 } from 'react';
@@ -37,16 +39,36 @@ export interface PortalDialogContentProps
 export function PortalDialogContent({
   className,
   hideCloseButton = false,
+  onCloseAutoFocus,
   children,
   ...props
 }: PortalDialogContentProps) {
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      openerRef.current = document.activeElement;
+    }
+  }, []);
+
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event);
+    if (event.defaultPrevented) return;
+    const opener = openerRef.current;
+    if (opener && opener.isConnected && opener !== document.body) {
+      event.preventDefault();
+      opener.focus();
+    }
+  };
+
   return (
     <PortalDialogPortal>
       <PortalDialogOverlay />
       <DialogPrimitive.Content
         {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
+        onCloseAutoFocus={handleCloseAutoFocus}
         className={cn(
-          'fixed left-1/2 top-1/2 z-[60] flex w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-opacity duration-150 motion-reduce:transition-none',
+          'portal-surface fixed left-1/2 top-1/2 z-[60] flex w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-opacity duration-150 motion-reduce:transition-none',
           className
         )}
         {...props}

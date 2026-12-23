@@ -1,6 +1,8 @@
 'use client';
 
 import React, {
+  useEffect,
+  useRef,
   type ComponentPropsWithRef,
   type HTMLAttributes,
 } from 'react';
@@ -38,17 +40,37 @@ export interface SheetContentProps
 export function SheetContent({
   side = 'right',
   hideCloseButton = false,
+  onCloseAutoFocus,
   className,
   children,
   ...props
 }: SheetContentProps) {
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      openerRef.current = document.activeElement;
+    }
+  }, []);
+
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event);
+    if (event.defaultPrevented) return;
+    const opener = openerRef.current;
+    if (opener && opener.isConnected && opener !== document.body) {
+      event.preventDefault();
+      opener.focus();
+    }
+  };
+
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
         {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
+        onCloseAutoFocus={handleCloseAutoFocus}
         className={cn(
-          'fixed z-[60] flex flex-col overflow-hidden bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-transform duration-200 motion-reduce:transition-none',
+          'portal-surface fixed z-[60] flex flex-col overflow-hidden bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-transform duration-200 motion-reduce:transition-none',
           side === 'bottom'
             ? 'inset-x-0 bottom-0 h-auto max-h-[88dvh] w-full max-w-none rounded-t-2xl border-t border-stone-200 pb-[env(safe-area-inset-bottom)]'
             : 'inset-y-0 h-dvh max-h-dvh w-full max-w-xl',
