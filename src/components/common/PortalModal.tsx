@@ -104,9 +104,15 @@ export function PortalModal({
               {resolvedCancel}
             </button>
             <button
-              type={formId ? 'submit' : 'button'}
-              form={formId}
-              onClick={onSubmit}
+              type="button"
+              onClick={() => {
+                if (formId) {
+                  const f = document.getElementById(formId) as HTMLFormElement | null;
+                  if (f) f.requestSubmit();
+                } else {
+                  onSubmit?.();
+                }
+              }}
               disabled={isPending}
               className="h-10 px-5 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-xs font-bold shadow-md shadow-[#F37021]/20 transition-all inline-flex items-center justify-center gap-1.5 disabled:opacity-55 cursor-pointer"
             >
