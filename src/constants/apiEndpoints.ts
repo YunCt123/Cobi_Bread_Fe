@@ -80,6 +80,12 @@ export const API_ENDPOINTS = {
     STOCK_REPORTS: '/staff/stock-reports',
     MARK_STOCK_REPORT_READ: (id: string) => `/staff/stock-reports/${id}/read`,
   },
+  MANAGER_STAFF: {
+    BASE: '/manager/staff',
+    BY_ID: (id: string) => `/manager/staff/${id}`,
+    STATUS: (id: string) => `/manager/staff/${id}/status`,
+    RESET_PASSWORD: (id: string) => `/manager/staff/${id}/reset-password`,
+  },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',
     BRANCH_OVERVIEW: '/analytics/branch-overview',
