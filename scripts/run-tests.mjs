@@ -70,3 +70,7 @@ requireFn(path.join(srcDir, '__tests__', 'ai-chatbot.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'ui-standards-round2.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'check-ui-standards.test.ts'));
 requireFn(path.join(srcDir, '__tests__', 'todo-ui-round.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'accessibility-helpers.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'csv-export.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'portal-global-search.test.ts'));
+requireFn(path.join(srcDir, '__tests__', 'dashboard-filter-links.test.ts'));

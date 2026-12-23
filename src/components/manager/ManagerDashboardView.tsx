@@ -40,6 +40,10 @@ import { PortalPageHeader, RankBadge } from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, authApi, analyticsApi } from '@/services';
 import { Branch } from '@/types';
+import {
+  buildPortalInventoryFilterLink,
+  buildPortalOrdersFilterLink,
+} from '@/utils/portalDeepLinks';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
 import {
   useTranslation,
@@ -283,7 +287,7 @@ export function ManagerDashboardView() {
 
             {/* 2. Pending Orders */}
             <Link
-              href="/manager/orders"
+              href={buildPortalOrdersFilterLink('MANAGER', { tab: 'PENDING_GROUP' })}
               className="group bg-white hover:bg-orange-50/30 rounded-2xl p-5 border border-black/5 hover:border-[#F37021]/40 shadow-2xs flex flex-col justify-between gap-3 transition-all"
             >
               <div className="flex items-center justify-between">
@@ -310,7 +314,7 @@ export function ManagerDashboardView() {
 
             {/* 3. Preparing / Shipping Orders */}
             <Link
-              href="/manager/orders"
+              href={buildPortalOrdersFilterLink('MANAGER', { tab: 'SHIPPING_GROUP' })}
               className="group bg-white hover:bg-blue-50/30 rounded-2xl p-5 border border-black/5 shadow-2xs flex flex-col justify-between gap-3 transition-all"
             >
               <div className="flex items-center justify-between">
@@ -338,7 +342,9 @@ export function ManagerDashboardView() {
 
             {/* 4. Expiring FEFO Batches (<= 48h) */}
             <Link
-              href="/manager/inventory"
+              href={buildPortalInventoryFilterLink('MANAGER', {
+                tab: Number(kpis?.expiredBatchesCount ?? 0) > 0 ? 'EXPIRED' : 'NEAR_EXPIRY',
+              })}
               className="group bg-white hover:bg-red-50/30 rounded-2xl p-5 border border-black/5 hover:border-red-200 shadow-2xs flex flex-col justify-between gap-3 transition-all"
             >
               <div className="flex items-center justify-between">

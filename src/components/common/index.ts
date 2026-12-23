@@ -12,6 +12,7 @@ export * from './PortalModal';
 export * from './PortalDialog';
 export * from './PortalAlertDialog';
 export * from './PortalSheet';
+export * from './PortalGlobalSearch';
 export * from './ActionButtons';
 export * from './FilterPills';
 export * from './RankBadge';

@@ -125,9 +125,15 @@ export function PortalDialog({
                     {resolvedCancel}
                   </button>
                   <button
-                    type={formId ? 'submit' : 'button'}
-                    form={formId}
-                    onClick={formId ? undefined : onSubmit}
+                    type="button"
+                    onClick={() => {
+                      if (formId) {
+                        const f = document.getElementById(formId) as HTMLFormElement | null;
+                        if (f) f.requestSubmit();
+                      } else {
+                        onSubmit?.();
+                      }
+                    }}
                     disabled={isPending}
                     className={cn(
                       'inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-55 cursor-pointer',

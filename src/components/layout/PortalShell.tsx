@@ -15,6 +15,7 @@ import {
   buildPortalOrderLink,
 } from '@/utils/portalDeepLinks';
 import { formatCurrencyVND } from '@/utils/format';
+import { trapTabKey } from '@/utils/focusTrap';
 import {
   SCROLL_LOCK_ALLOW_ATTR,
   SCROLL_LOCK_TARGET_ATTR,
@@ -62,6 +63,7 @@ import {
 } from '@/components/ui/select';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import { GlobalLoadingOverlay } from '@/components/common/GlobalLoadingOverlay';
+import { PortalGlobalSearch } from '@/components/common/PortalGlobalSearch';
 import {
   useTranslation,
   getLocalizedBranchName,
@@ -154,6 +156,9 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   });
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const userMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const notifStorageKey = user?.id
     ? `cobi_portal_notif_read_${user.id}`
@@ -186,11 +191,33 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsMobileOpen(false);
+        menuTriggerRef.current?.focus();
+        return;
+      }
+      if (mobileDrawerRef.current) {
+        trapTabKey(mobileDrawerRef.current, e);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isMobileOpen]);
+
+  useEffect(() => {
+    if (!isNotifOpen && !isUserMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isNotifOpen) {
+        setIsNotifOpen(false);
+        notifTriggerRef.current?.focus();
+      }
+      if (isUserMenuOpen) {
+        setIsUserMenuOpen(false);
+        userMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isNotifOpen, isUserMenuOpen]);
 
   const isFixedViewportListPage = useMemo(
     () =>
@@ -293,7 +320,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         locale === 'en'
           ? `New Pending Order ${o.orderCode}`
           : `Đơn mới chờ duyệt ${o.orderCode}`,
-      subtitle: `${o.shippingAddress?.recipientName || 'â€”'} â€¢ ${formatCurrencyVND(
+      subtitle: `${o.shippingAddress?.recipientName || '—'} • ${formatCurrencyVND(
         o.totalAmount,
         locale
       )}`,
@@ -583,11 +610,14 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
           {mobile && (
             <button
               type="button"
-              onClick={() => setIsMobileOpen(false)}
-              aria-label="Close sidebar"
+              onClick={() => {
+                setIsMobileOpen(false);
+                menuTriggerRef.current?.focus();
+              }}
+              aria-label={locale === 'en' ? 'Close sidebar' : 'Đóng thanh điều hướng'}
               className="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -661,6 +691,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      aria-current={active ? 'page' : undefined}
                       onClick={() => mobile && setIsMobileOpen(false)}
                       title={compact ? item.label : undefined}
                       className={`group relative flex items-center ${
@@ -723,6 +754,15 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             <button
               type="button"
               onClick={toggleCollapse}
+              aria-label={
+                compact
+                  ? locale === 'en'
+                    ? 'Expand sidebar'
+                    : 'Mở rộng thanh bên'
+                  : locale === 'en'
+                  ? 'Collapse sidebar'
+                  : 'Thu gọn thanh bên'
+              }
               className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[11px] font-semibold text-stone-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
             >
               {compact ? (
@@ -741,7 +781,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   };
 
   return (
-    <div className="h-dvh overflow-hidden bg-[#F8F7F4] text-[#231812] flex">
+    <div className="portal-surface h-dvh overflow-hidden bg-[#F8F7F4] text-[#231812] flex">
+      <a
+        href="#portal-main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[120] focus:rounded-xl focus:bg-white focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-orange-700 focus:shadow-lg"
+      >
+        {locale === 'en' ? 'Skip to main content' : 'Chuyển tới nội dung chính'}
+      </a>
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`hidden lg:flex flex-col shrink-0 h-full z-30 transition-all duration-200 ${
@@ -760,7 +806,10 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-            onClick={() => setIsMobileOpen(false)}
+            onClick={() => {
+              setIsMobileOpen(false);
+              menuTriggerRef.current?.focus();
+            }}
           />
           <div
             ref={mobileDrawerRef}
@@ -780,12 +829,15 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
           {/* Left: Mobile Drawer Button + Dynamic Breadcrumb */}
           <div className="flex items-center gap-3 min-w-0">
             <button
+              ref={menuTriggerRef}
               type="button"
               onClick={() => setIsMobileOpen(true)}
-              aria-label="Open navigation menu"
+              aria-label={locale === 'en' ? 'Open navigation menu' : 'Mở menu điều hướng'}
+              aria-expanded={isMobileOpen}
+              aria-haspopup="dialog"
               className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
 
             <nav className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
@@ -810,8 +862,13 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             </nav>
           </div>
 
-          {/* Right: Language Switcher + Notification Bell + User Profile */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Right: Global Search + Language Switcher + Notification Bell + User Profile */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <PortalGlobalSearch
+              roleMode={roleMode}
+              branchId={user?.branchId || undefined}
+            />
+
             {/* VI | EN Language Switcher */}
             <div
               className="inline-flex items-center bg-[#F8F7F4] rounded-xl p-0.5 border border-black/5"
@@ -845,15 +902,19 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             {/* Notification Bell Dropdown */}
             <div className="relative">
               <button
+                ref={notifTriggerRef}
                 type="button"
                 onClick={() => {
-                  setIsNotifOpen(!isNotifOpen); setNotifVisibleLimit(3);
+                  setIsNotifOpen(!isNotifOpen);
+                  setNotifVisibleLimit(3);
                   setIsUserMenuOpen(false);
                 }}
-                aria-label="Notifications"
+                aria-label={locale === 'en' ? 'Notifications' : 'Thông báo vận hành'}
+                aria-expanded={isNotifOpen}
+                aria-haspopup="true"
                 className="relative p-2.5 rounded-xl bg-[#F8F7F4] hover:bg-orange-50/70 border border-black/5 text-stone-700 hover:text-[#F37021] transition-colors cursor-pointer"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-4 h-4" aria-hidden="true" />
                 {unreadNotifCount > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-orange-500 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                     {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
@@ -863,8 +924,8 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
 
               {isNotifOpen && (
                 <>
-                  <div className="fixed inset-0 z-[110]" onClick={() => setIsNotifOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-black/10 shadow-2xl z-[111] overflow-hidden">
+                  <div className="fixed inset-0 z-30" onClick={() => setIsNotifOpen(false)} />
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-black/10 shadow-2xl z-40 overflow-hidden">
                     <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between gap-2 bg-stone-50">
                       <div className="min-w-0">
                         <span className="text-xs font-semibold text-stone-900 block">
@@ -972,7 +1033,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                                   <button
                                     type="button"
                                     onClick={() => markNotifsRead([n.notifId])}
-                                    className="ml-auto text-[11px] text-stone-400 hover:text-stone-700 cursor-pointer"
+                                    className="ml-auto text-[11px] text-stone-600 hover:text-stone-900 cursor-pointer"
                                   >
                                     {locale === 'en' ? 'Mark read' : 'Đã đọc'}
                                   </button>
@@ -984,7 +1045,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                       ))}
 
                       {totalNotifCount === 0 && (
-                        <div className="p-8 text-center text-stone-400">
+                        <div className="p-8 text-center text-stone-600">
                           {locale === 'en'
                             ? 'All orders & FEFO batches are healthy.'
                             : 'Không có đơn chờ hay lô hàng cận date.'}
@@ -1013,11 +1074,15 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             {/* User Profile Menu */}
             <div className="relative">
               <button
+                ref={userMenuTriggerRef}
                 type="button"
                 onClick={() => {
                   setIsUserMenuOpen(!isUserMenuOpen);
                   setIsNotifOpen(false);
                 }}
+                aria-label={locale === 'en' ? 'Account menu' : 'Menu tài khoản'}
+                aria-expanded={isUserMenuOpen}
+                aria-haspopup="menu"
                 className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl bg-[#F8F7F4] hover:bg-stone-200/60 border border-black/5 transition-colors cursor-pointer"
               >
                 <div className="w-7 h-7 rounded-lg bg-[#231812] text-white font-bold text-xs flex items-center justify-center shrink-0">
@@ -1055,7 +1120,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
                         </span>
                         {user?.branch && (
                           <span className="text-[10px] font-semibold text-stone-600 truncate">
-                            â€¢ {getLocalizedBranchName(user.branch, locale)}
+                            • {getLocalizedBranchName(user.branch, locale)}
                           </span>
                         )}
                       </div>
@@ -1093,6 +1158,8 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
 
         {/* Page Content Container */}
         <main
+          id="portal-main-content"
+          tabIndex={-1}
           {...(!isFixedViewportListPage
             ? { [SCROLL_LOCK_TARGET_ATTR]: 'portal-main' }
             : {})}

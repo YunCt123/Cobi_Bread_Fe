@@ -1,6 +1,8 @@
 'use client';
 
 import React, {
+  useEffect,
+  useRef,
   type ComponentPropsWithRef,
   type HTMLAttributes,
 } from 'react';
@@ -29,16 +31,36 @@ export function AlertDialogOverlay({
 
 export function AlertDialogContent({
   className,
+  onCloseAutoFocus,
   children,
   ...props
 }: ComponentPropsWithRef<typeof AlertDialogPrimitive.Content>) {
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      openerRef.current = document.activeElement;
+    }
+  }, []);
+
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event);
+    if (event.defaultPrevented) return;
+    const opener = openerRef.current;
+    if (opener && opener.isConnected && opener !== document.body) {
+      event.preventDefault();
+      opener.focus();
+    }
+  };
+
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
+        onCloseAutoFocus={handleCloseAutoFocus}
         className={cn(
-          'fixed left-1/2 top-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-stone-200 bg-white p-6 text-[#231812] shadow-2xl outline-none transition-opacity duration-150 motion-reduce:transition-none',
+          'portal-surface fixed left-1/2 top-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-stone-200 bg-white p-6 text-[#231812] shadow-2xl outline-none transition-opacity duration-150 motion-reduce:transition-none',
           className
         )}
         {...props}

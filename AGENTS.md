@@ -9,6 +9,11 @@
 - **Một agent, một repo** tại một thời điểm; vòng việc lớn phải audit + trình kế hoạch trước khi sửa code.
 - **Không tự ý** `commit`, `push`, `deploy`, sửa BE, chạy migration, cài package mới, hoặc xóa dữ liệu/file prompt. Không commit `*.md` prompt hay `.env*`.
 - **Session memory:** đọc `PROGRESS.md` trước; tuyệt đối không sửa khu `LOCKED / COMPLETED` nếu chủ dự án chưa yêu cầu mở khóa.
+- **Bộ nhớ dài hạn (`.agents/memory/` ở gốc workspace `Fe/`):**
+  - Đầu session đọc `../../.agents/memory/INDEX.md` và `../../.agents/memory/STATE.md`.
+  - Bị sửa lỗi phải ghi bài học vào `../../.agents/memory/LESSONS.md` ngay.
+  - Chốt hoặc bác phương án phải ghi vào `../../.agents/memory/DECISIONS.md`.
+  - Cuối session cập nhật `../../.agents/memory/STATE.md`.
 - **Skill mặc định cho FE/UI:** đọc `ui-ux-pro-max` đầu tiên, sau đó `design-system`, `frontend-design`, `ui-styling`, `web-design-guidelines`, `vercel-react-best-practices`, `vercel-composition-patterns`, `test-driven-development`, `verification-before-completion`.
 - **Báo cáo trung thực:** tách rõ đã viết / đã test / đã typecheck / đã lint / chưa bấm tay; không gộp chung thành "xong".
 

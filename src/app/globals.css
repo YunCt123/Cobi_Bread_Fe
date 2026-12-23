@@ -139,3 +139,10 @@ body {
 .portal-thin-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 113, 108, 0.42);
 }
+
+/* Visible keyboard focus ring strictly scoped to Portal surfaces (Admin/Manager/Staff/modals)
+   so Storefront visual styling stays completely untouched. */
+.portal-surface :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgba(243, 112, 33, 0.72);
+  outline-offset: 2px;
+}

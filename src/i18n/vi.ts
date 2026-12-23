@@ -1086,6 +1086,7 @@ export const vi = {
     posLowStock: 'Sắp hết:',
     posOutOfStock: 'Hết hàng',
     posCartTitle: 'Giỏ Hàng Tại Quầy',
+    posOpenCartBtn: 'Xem giỏ & thanh toán',
     posCartEmpty: 'Chưa chọn sản phẩm nào. Bấm vào bánh bên trái để thêm vào hóa đơn.',
     posCustomerName: 'Tên khách (tùy chọn)',
     posCustomerNamePlaceholder: 'Khách lẻ tại quầy',

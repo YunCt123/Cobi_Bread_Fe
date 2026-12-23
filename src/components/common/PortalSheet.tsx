@@ -18,6 +18,7 @@ export interface PortalSheetProps {
   title: string;
   description?: string;
   headerExtra?: ReactNode;
+  side?: 'right' | 'left' | 'bottom';
   maxWidth?: 'md' | 'lg' | 'xl' | '2xl';
   children: ReactNode;
   footer?: ReactNode;
@@ -41,6 +42,7 @@ export function PortalSheet({
   title,
   description,
   headerExtra,
+  side = 'right',
   maxWidth = 'xl',
   children,
   footer,
@@ -54,7 +56,10 @@ export function PortalSheet({
         onOpenChange(next);
       }}
     >
-      <SheetContent className={cn(MAX_WIDTH_CLASSES[maxWidth])}>
+      <SheetContent
+        side={side}
+        className={cn(side === 'bottom' ? 'max-w-none' : MAX_WIDTH_CLASSES[maxWidth])}
+      >
         <SheetHeader className="bg-white">
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle>{title}</SheetTitle>

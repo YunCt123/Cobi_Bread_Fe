@@ -8,6 +8,7 @@ import {
   Building2,
   Calendar,
   CreditCard,
+  Download,
   Package,
   Receipt,
   RefreshCw,
@@ -28,6 +29,11 @@ import {
   type DataTableColumn,
 } from '@/components/common';
 import { formatCurrencyVND, formatDateTime, formatNumber } from '@/utils/format';
+import {
+  buildReportCsvFilename,
+  downloadCsvFile,
+  type CsvCellValue,
+} from '@/utils/csvExport';
 import { getApiErrorMessage } from '@/utils/error';
 import { canUserModifyOrder, resolveOrderStaffName } from '@/utils/posPermissions';
 import { REALTIME_EVENTS } from '@/lib/socket';
@@ -278,6 +284,61 @@ export function StaffSalesReportView() {
     setToDate(todayYmd);
   };
 
+  const reportDateSlug =
+    mode === 'SINGLE'
+      ? singleDate || todayYmd
+      : `${fromDate || todayYmd}_${toDate || todayYmd}`;
+
+  const handleExportProductsCsv = () => {
+    const headers =
+      locale === 'en'
+        ? ['SKU', 'Product Name', 'Units Sold', 'Revenue (VND)']
+        : ['Mã SKU', 'Tên Sản Phẩm', 'Số Lượng Đã Bán', 'Doanh Thu (VND)'];
+    const rows: CsvCellValue[][] = productsSold.map((row) => [
+      row.sku || '',
+      locale === 'en' && row.nameEn
+        ? row.nameEn
+        : row.productName || row.name || row.productId,
+      Number(row.quantitySold ?? row.quantity ?? 0),
+      Number(row.revenue ?? row.totalRevenue ?? 0),
+    ]);
+    downloadCsvFile(
+      buildReportCsvFilename('cobi-bread-staff-products', reportDateSlug),
+      headers,
+      rows
+    );
+    toast.success(
+      locale === 'en'
+        ? `Exported ${rows.length} product row(s) to CSV!`
+        : `Đã xuất ${rows.length} dòng sản phẩm ra file CSV!`
+    );
+  };
+
+  const handleExportOrdersCsv = () => {
+    const headers =
+      locale === 'en'
+        ? ['Order Code', 'Created At', 'Staff', 'Payment Method', 'Status', 'Total Amount (VND)']
+        : ['Mã Đơn', 'Thời Gian', 'Nhân Viên', 'Thanh Toán', 'Trạng Thái', 'Tổng Tiền (VND)'];
+    const rows: CsvCellValue[][] = posOrders.map((row) => [
+      row.orderCode,
+      formatDateTime(row.createdAt, 'vi'),
+      resolveOrderStaffName(row) || '',
+      row.paymentMethod,
+      row.status,
+      Number(row.totalAmount ?? 0),
+    ]);
+    downloadCsvFile(
+      buildReportCsvFilename('cobi-bread-staff-orders', reportDateSlug),
+      headers,
+      rows
+    );
+    toast.success(
+      locale === 'en'
+        ? `Exported ${rows.length} POS order(s) to CSV!`
+        : `Đã xuất ${rows.length} đơn POS ra file CSV!`
+    );
+  };
+
   return (
     <div className="space-y-4">
       <PortalPageHeader
@@ -295,15 +356,38 @@ export function StaffSalesReportView() {
         description={t.staffPortal.salesDesc}
         icon={<BarChart3 className="w-5 h-5" />}
         rightSlot={
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleExportProductsCsv}
+              disabled={productsSold.length === 0}
+              className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 hover:border-orange-500 hover:text-orange-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale === 'en' ? 'Export Products CSV' : 'Xuất CSV SP'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportOrdersCsv}
+              disabled={posOrders.length === 0}
+              className="h-10 px-3.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale === 'en' ? 'Export Orders CSV' : 'Xuất CSV Đơn'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 hover:border-orange-500 hover:text-orange-700 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+            </button>
+          </div>
         }
       />
 
@@ -337,37 +421,40 @@ export function StaffSalesReportView() {
 
           <div className="flex flex-wrap items-center gap-2">
             {mode === 'SINGLE' ? (
-              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
-                <Calendar className="w-3.5 h-3.5 text-[#F37021]" />
+              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
+                <Calendar className="w-3.5 h-3.5 text-orange-600" aria-hidden="true" />
                 <input
                   type="date"
                   value={singleDate}
                   max={todayYmd}
+                  aria-label={locale === 'en' ? 'Report date' : 'Ngày báo cáo'}
                   onChange={(e) => setSingleDate(e.target.value)}
-                  className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                  className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                 />
               </label>
             ) : (
               <>
-                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
                   <span>{locale === 'en' ? 'From' : 'Từ'}</span>
                   <input
                     type="date"
                     value={fromDate}
                     max={toDate || todayYmd}
+                    aria-label={locale === 'en' ? 'From date' : 'Từ ngày'}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                    className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                   />
                 </label>
-                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 px-3 h-9 text-xs font-semibold text-stone-700">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 h-9 text-xs font-semibold text-stone-700">
                   <span>{locale === 'en' ? 'To' : 'Đến'}</span>
                   <input
                     type="date"
                     value={toDate}
                     min={fromDate}
                     max={todayYmd}
+                    aria-label={locale === 'en' ? 'To date' : 'Đến ngày'}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="bg-transparent font-bold text-[#231812] focus:outline-none"
+                    className="bg-transparent font-semibold text-[var(--foreground)] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35"
                   />
                 </label>
               </>

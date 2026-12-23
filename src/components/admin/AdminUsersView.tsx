@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
@@ -52,6 +52,8 @@ import {
 
 export function AdminUsersView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const highlightParam = searchParams.get('highlight')?.trim() || '';
   const queryClient = useQueryClient();
   const { user: currentUser, isHydrated } = useAuthStore();
   const { t, locale } = useTranslation();
@@ -65,7 +67,14 @@ export function AdminUsersView() {
       : onlyUnassigned
       ? 'UNASSIGNED'
       : 'ALL';
-  const [searchInput, setSearchInput] = useState('');
+  const [searchDraft, setSearchDraft] = useState({
+    base: highlightParam,
+    value: highlightParam,
+  });
+  const searchInput =
+    searchDraft.base === highlightParam ? searchDraft.value : highlightParam;
+  const setSearchInput = (val: string) =>
+    setSearchDraft({ base: highlightParam, value: val });
   const debouncedSearch = useDebounce(searchInput.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);

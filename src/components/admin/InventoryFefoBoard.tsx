@@ -4,6 +4,7 @@ import { formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { parseInventoryTabParam } from '@/utils/portalDeepLinks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
@@ -155,6 +156,7 @@ export default function InventoryFefoBoard({
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const highlightParam = searchParams.get('highlight')?.trim() || '';
+  const initialTabFromUrl: QuickTab = parseInventoryTabParam(searchParams.get('tab'));
   const { user } = useAuthStore();
   const { t, locale } = useTranslation();
 
@@ -163,7 +165,14 @@ export default function InventoryFefoBoard({
 
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
   const selectedBranchId = globalBranchId === 'ALL' ? '' : globalBranchId;
-  const [quickTab, setQuickTab] = useState<QuickTab>('ALL');
+  const [tabDraft, setTabDraft] = useState<{ base: string; value: QuickTab }>({
+    base: initialTabFromUrl,
+    value: initialTabFromUrl,
+  });
+  const quickTab =
+    tabDraft.base === initialTabFromUrl ? tabDraft.value : initialTabFromUrl;
+  const setQuickTab = (val: QuickTab) =>
+    setTabDraft({ base: initialTabFromUrl, value: val });
   const [searchDraft, setSearchDraft] = useState({
     base: highlightParam,
     value: highlightParam,
