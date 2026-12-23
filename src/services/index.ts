@@ -13,4 +13,5 @@ export * from './managerStaffService';
 export * from './paymentService';
 export * from './uploadService';
 export * from './aiService';
+export * from './nearExpiryDiscountService';
 export * from '@/types';

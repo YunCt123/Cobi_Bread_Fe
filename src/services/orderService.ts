@@ -10,6 +10,7 @@ import type {
   VnpayCreatePaymentResponse,
   VnpayVerifyReturnResponse,
 } from '@/types/order';
+import type { QuoteOrderInput, QuoteOrderResponse } from '@/types/nearExpiry';
 
 function unwrap<T>(payload: T | { data?: T }): T {
   if (payload && typeof payload === 'object' && 'data' in payload && payload.data !== undefined) {
@@ -29,6 +30,13 @@ export interface OrdersMeta {
 }
 
 export const orderService = {
+  quote: async (payload: QuoteOrderInput): Promise<QuoteOrderResponse> => {
+    const { data } = await api.post<QuoteOrderResponse | { data?: QuoteOrderResponse }>(
+      API_ENDPOINTS.ORDERS.QUOTE,
+      payload
+    );
+    return unwrap(data);
+  },
   create: async (payload: CreateOrderInput): Promise<Order> => {
     const { data } = await api.post<Order>(API_ENDPOINTS.ORDERS.BASE, payload);
     return data;

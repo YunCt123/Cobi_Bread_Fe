@@ -141,9 +141,16 @@ export const productService = {
   getProducts: async (params?: QueryProductParams): Promise<ProductsResponse> => {
     return productService.getAll(params);
   },
-  getBySlug: async (slug: string, lang?: string): Promise<Product> => {
+  getBySlug: async (
+    slug: string,
+    lang?: string,
+    branchId?: string
+  ): Promise<Product> => {
+    const params: Record<string, string> = {};
+    if (lang) params.lang = lang;
+    if (branchId && branchId.trim()) params.branchId = branchId.trim();
     const { data } = await api.get<Product>(API_ENDPOINTS.PRODUCTS.BY_SLUG(slug), {
-      params: lang ? { lang } : undefined,
+      params: Object.keys(params).length > 0 ? params : undefined,
     });
     return data;
   },

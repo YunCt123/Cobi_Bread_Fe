@@ -72,9 +72,12 @@ export default function ProductDetailPage() {
   const [activeRegionTab, setActiveRegionTab] = useState<string | null>(null);
   const [inlineStockError, setInlineStockError] = useState<string | null>(null);
 
+  const activeBranchIdForPricing = mounted ? selectedBranch?.id ?? null : null;
+
   const { data: product, isLoading, isError } = useQuery<Product>({
-    queryKey: ['product', slug, locale, pricingScope],
-    queryFn: () => productsApi.getBySlug(slug, locale),
+    queryKey: ['product', slug, locale, pricingScope, activeBranchIdForPricing],
+    queryFn: () =>
+      productsApi.getBySlug(slug, locale, activeBranchIdForPricing || undefined),
     enabled: Boolean(slug),
   });
 
@@ -115,6 +118,7 @@ export default function ProductDetailPage() {
     ],
     (_payload, eventName) => {
       if (eventName === REALTIME_EVENTS.INVENTORY_UPDATED && product?.id) {
+        queryClient.invalidateQueries({ queryKey: ['product', slug] });
         queryClient.invalidateQueries({
           queryKey: ['product-branch-availability', product.id],
         });
@@ -129,6 +133,7 @@ export default function ProductDetailPage() {
         queryClient.invalidateQueries({ queryKey: ['product', slug] });
       } else if (eventName === REALTIME_EVENTS.BRANCH_UPDATED) {
         queryClient.invalidateQueries({ queryKey: ['branches'] });
+        queryClient.invalidateQueries({ queryKey: ['product', slug] });
         if (product?.id) {
           queryClient.invalidateQueries({
             queryKey: ['product-branch-availability', product.id],
@@ -467,6 +472,20 @@ export default function ProductDetailPage() {
                   <span className="text-3xl font-black text-[#F37021] tabular-nums">
                     {formatVND(pricing.displayPrice, locale)}
                   </span>
+                  {pricing.isNearExpiry && (
+                    <>
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold tabular-nums">
+                        {locale === 'en'
+                          ? `Near-expiry -${pricing.discountPercent}%`
+                          : `Cận date -${pricing.discountPercent}%`}
+                      </span>
+                      {pricing.showRetailStrikethrough && (
+                        <span className="text-sm font-semibold text-stone-400 line-through tabular-nums">
+                          {formatVND(pricing.originalPrice, locale)}
+                        </span>
+                      )}
+                    </>
+                  )}
                   {pricing.isWholesale && (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-600 text-white text-xs font-extrabold uppercase tracking-wider shadow-xs">
                       {t.b2bRevenue.wholesaleBadge}

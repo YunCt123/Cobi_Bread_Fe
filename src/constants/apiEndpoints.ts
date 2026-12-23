@@ -10,6 +10,8 @@ export const API_ENDPOINTS = {
     REGIONS: '/branches/regions',
     BY_ID: (id: string) => `/branches/${id}`,
     STATUS: (id: string) => `/branches/${id}/status`,
+    NEAR_EXPIRY_DISCOUNT: (branchId: string) =>
+      `/branches/${branchId}/near-expiry-discount`,
   },
   CATEGORIES: {
     BASE: '/categories',
@@ -31,6 +33,7 @@ export const API_ENDPOINTS = {
   },
   ORDERS: {
     BASE: '/orders',
+    QUOTE: '/orders/quote',
     BY_ID: (id: string) => `/orders/${id}`,
     MY_ORDERS: '/orders/my-orders',
     STATUS: (id: string) => `/orders/${id}/status`,

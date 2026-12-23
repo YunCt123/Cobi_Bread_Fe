@@ -86,10 +86,54 @@ export default function CheckoutPage() {
   const safeItems = useMemo(() => (mounted ? items : []), [mounted, items]);
   const activeBranch = mounted ? selectedBranch : null;
   const activeUserRole = mounted ? user?.role : null;
-  const subtotal = mounted ? getTotalPrice(activeUserRole) : 0;
+  const clientSubtotal = mounted ? getTotalPrice(activeUserRole) : 0;
   const isMixed = mounted ? hasMixedStorage() : false;
-  const shippingFee = deliveryType === 'PICKUP' ? 0 : 25000;
-  const displayTotal = subtotal + shippingFee;
+  const defaultShippingFee = deliveryType === 'PICKUP' ? 0 : 25000;
+
+  // Live BE quote (FEFO batches + near-expiry discount + shipping fee)
+  const quoteKey = safeItems.map((i) => `${i.productId}:${i.quantity}`).join(',');
+  const {
+    data: orderQuote,
+    error: orderQuoteError,
+    isFetching: isQuoting,
+  } = useQuery({
+    queryKey: [
+      'checkout-order-quote',
+      activeBranch?.id ?? null,
+      deliveryType,
+      quoteKey,
+      activeUserRole ?? 'GUEST',
+    ],
+    queryFn: () =>
+      ordersApi.quote({
+        branchId: activeBranch!.id,
+        items: safeItems.map((entry) => ({
+          productId: entry.productId,
+          quantity: entry.quantity,
+        })),
+        deliveryType,
+      }),
+    enabled: Boolean(mounted && activeBranch?.id && safeItems.length > 0 && !createdOrder),
+    retry: false,
+    staleTime: 10_000,
+  });
+
+  const quoteErrorMessage = orderQuoteError
+    ? getApiErrorMessage(
+        orderQuoteError,
+        locale === 'en'
+          ? 'Unable to verify branch prices and stock for this cart.'
+          : 'Không thể tính giá theo tồn kho chi nhánh hiện tại.'
+      )
+    : null;
+
+  const subtotal = orderQuote ? orderQuote.subtotal : clientSubtotal;
+  const shippingFee = orderQuote ? orderQuote.shippingFee : defaultShippingFee;
+  const displayTotal = orderQuote ? orderQuote.totalAmount : subtotal + shippingFee;
+  const nearExpiryDiscountTotal = orderQuote?.nearExpiryDiscountTotal ?? 0;
+  const priceChangedFromCart = Boolean(
+    orderQuote && orderQuote.subtotal !== clientSubtotal
+  );
 
   // Live VietQR payment availability for selected branch (never exposes sensitive bank account)
   const { data: branchQrAvailability } = useQuery({
@@ -121,14 +165,17 @@ export default function CheckoutPage() {
       REALTIME_EVENTS.BRANCH_UPDATED,
     ],
     () => {
-        if (activeBranch?.id) {
-          queryClient.invalidateQueries({
-            queryKey: ['branch-availability-snapshot', activeBranch.id],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ['branch-qr-availability', activeBranch.id],
-          });
-        }
+      if (activeBranch?.id) {
+        queryClient.invalidateQueries({
+          queryKey: ['branch-availability-snapshot', activeBranch.id],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ['branch-qr-availability', activeBranch.id],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ['checkout-order-quote', activeBranch.id],
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['branches'] });
     },
     { enabled: Boolean(mounted) }
@@ -1200,10 +1247,43 @@ export default function CheckoutPage() {
                 })}
               </div>
 
+              {quoteErrorMessage && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 font-medium">
+                  {quoteErrorMessage}
+                </div>
+              )}
+
+              {priceChangedFromCart && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 font-medium">
+                  {locale === 'en'
+                    ? 'Cart prices have been updated to match current FEFO batch pricing at the selected branch.'
+                    : 'Giá sản phẩm đã được cập nhật theo lô hàng hiện tại tại chi nhánh đang chọn.'}
+                </div>
+              )}
+
               <div className="pt-4 border-t border-stone-200 space-y-2 text-xs">
+                {orderQuote && nearExpiryDiscountTotal > 0 && (
+                  <>
+                    <div className="flex justify-between text-stone-600">
+                      <span>{locale === 'en' ? 'Original subtotal' : 'Tạm tính giá gốc'}</span>
+                      <span className="line-through text-stone-400 tabular-nums">
+                        {formatVND(orderQuote.originalSubtotal, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-amber-800">
+                      <span>{locale === 'en' ? 'Near-expiry discount' : 'Giảm giá lô cận date'}</span>
+                      <span className="font-semibold tabular-nums">
+                        -{formatVND(nearExpiryDiscountTotal, locale)}
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-stone-600">
-                  <span>{t.checkoutPage.subtotalBread}</span>
-                  <span className="font-bold text-[#231812]">{formatVND(subtotal, locale)}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{t.checkoutPage.subtotalBread}</span>
+                    {isQuoting && <Loader2 className="w-3 h-3 animate-spin text-orange-600" />}
+                  </span>
+                  <span className="font-bold text-[#231812] tabular-nums">{formatVND(subtotal, locale)}</span>
                 </div>
                 <div className="flex justify-between text-stone-600">
                   <span>{t.checkoutPage.shippingFee}</span>

@@ -47,6 +47,7 @@ import {
 } from '@/utils/posCart';
 import { formatCurrencyVND, formatDateTime, formatNumber } from '@/utils/format';
 import { getOrderMoneyBreakdown } from '@/utils/orderBreakdown';
+import { resolveProductPricing } from '@/utils/b2bPricing';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
@@ -73,8 +74,13 @@ export function StaffPosView() {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const { data: productsData, isLoading: loadingProducts } = useQuery({
-    queryKey: ['staff-pos-products', locale],
-    queryFn: () => productsApi.getAll({ limit: 100, lang: locale }),
+    queryKey: ['staff-pos-products', branchId, locale],
+    queryFn: () =>
+      productsApi.getAll({
+        limit: 100,
+        lang: locale,
+        branchId: branchId || undefined,
+      }),
     staleTime: 30_000,
   });
 
@@ -91,7 +97,11 @@ export function StaffPosView() {
   });
 
   useRealtimeEvent(
-    [REALTIME_EVENTS.INVENTORY_UPDATED, REALTIME_EVENTS.PRODUCT_UPDATED],
+    [
+      REALTIME_EVENTS.INVENTORY_UPDATED,
+      REALTIME_EVENTS.PRODUCT_UPDATED,
+      REALTIME_EVENTS.BRANCH_UPDATED,
+    ],
     () => {
       queryClient.invalidateQueries({ queryKey: ['staff-pos-availability'] });
       queryClient.invalidateQueries({ queryKey: ['staff-pos-products'] });
@@ -160,13 +170,14 @@ export function StaffPosView() {
 
   const handleAddProduct = (product: Product) => {
     const availableQty = Number(availabilityMap[product.id] ?? 0);
+    const pricing = resolveProductPricing(product, null);
     const result = addPosCartItem(cart, {
       productId: product.id,
       name: product.name,
       nameEn: product.nameEn,
       sku: product.sku,
       image: product.images?.[0],
-      unitPrice: Number(product.price || 0),
+      unitPrice: pricing.displayPrice,
       availableQty,
     });
 
@@ -643,6 +654,7 @@ export function StaffPosView() {
                   const inCartQty = cartQtyByProduct[product.id] ?? 0;
                   const displayName = getLocalizedProductName(product, locale);
                   const thumb = product.images?.[0];
+                  const pricing = resolveProductPricing(product, null);
 
                   return (
                     <button
@@ -690,9 +702,25 @@ export function StaffPosView() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                        <span className="text-sm font-bold text-[#231812] tabular-nums">
-                          {formatCurrencyVND(Number(product.price || 0), locale)}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="text-sm font-bold text-[var(--foreground)] tabular-nums">
+                            {formatCurrencyVND(pricing.displayPrice, locale)}
+                          </span>
+                          {pricing.isNearExpiry && (
+                            <div className="flex items-center gap-1 flex-wrap mt-0.5">
+                              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-semibold tabular-nums">
+                                {locale === 'en'
+                                  ? `Near-expiry -${pricing.discountPercent}%`
+                                  : `Cận date -${pricing.discountPercent}%`}
+                              </span>
+                              {pricing.showRetailStrikethrough && (
+                                <span className="text-[10px] text-stone-400 line-through tabular-nums">
+                                  {formatCurrencyVND(pricing.originalPrice, locale)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
 
                         {isOut ? (
                           <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">

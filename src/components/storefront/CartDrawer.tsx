@@ -20,6 +20,7 @@ import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
 import { inventoryApi } from '@/services/inventoryService';
+import { ordersApi } from '@/services/orderService';
 import { formatVND, getStorageBadge } from '@/components/storefront/ProductCard';
 import { BRAND_ASSETS } from '@/data/cobi-content';
 import {
@@ -62,6 +63,20 @@ export default function CartDrawer() {
     staleTime: 20 * 1000,
   });
 
+  const cartQuoteKey = items.map((i) => `${i.productId}:${i.quantity}`).join(',');
+  const { data: cartQuote } = useQuery({
+    queryKey: ['cart-drawer-quote', selectedBranch?.id, cartQuoteKey, user?.role ?? 'GUEST'],
+    queryFn: () =>
+      ordersApi.quote({
+        branchId: selectedBranch!.id,
+        items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        deliveryType: 'PICKUP',
+      }),
+    enabled: Boolean(mounted && isOpen && selectedBranch?.id && items.length > 0),
+    retry: false,
+    staleTime: 15 * 1000,
+  });
+
   useRealtimeEvent(
     [REALTIME_EVENTS.INVENTORY_UPDATED, REALTIME_EVENTS.PRODUCT_UPDATED],
     () => {
@@ -91,7 +106,7 @@ export default function CartDrawer() {
   if (!mounted || !isOpen) return null;
 
   const totalItems = getTotalItems();
-  const totalPrice = getTotalPrice(user?.role);
+  const totalPrice = cartQuote?.subtotal ?? getTotalPrice(user?.role);
   const isMixed = hasMixedStorage();
   const snapshotHasData = Boolean(
     selectedBranch &&
@@ -258,6 +273,20 @@ export default function CartDrawer() {
               const exceedsMax =
                 knownMax !== null && knownMax > 0 && item.quantity > knownMax;
               const itemPricing = resolveCartItemPricing(item, user?.role);
+              const quotedLines = (cartQuote?.items ?? []).filter(
+                (l) => l.productId === item.productId
+              );
+              const quotedLineTotal =
+                quotedLines.length > 0
+                  ? quotedLines.reduce((s, l) => s + l.lineTotal, 0)
+                  : null;
+              const quotedOriginalTotal =
+                quotedLines.length > 0
+                  ? quotedLines.reduce((s, l) => s + l.originalUnitPrice * l.quantity, 0)
+                  : null;
+              const quotedNearExpiryPct =
+                quotedLines.find((l) => l.discountReason === 'NEAR_EXPIRY' && l.discountPercent > 0)
+                  ?.discountPercent ?? 0;
 
               return (
                 <div key={item.productId} className="pt-4 first:pt-0 space-y-2">
@@ -326,12 +355,33 @@ export default function CartDrawer() {
                       <div className="flex items-center justify-between pt-1 gap-2">
                         <div className="min-w-0">
                           <span className="text-xs font-bold text-[#F37021] tabular-nums">
-                            {formatVND(itemPricing.displayPrice * item.quantity, locale)}
+                            {formatVND(
+                              quotedLineTotal !== null
+                                ? quotedLineTotal
+                                : itemPricing.displayPrice * item.quantity,
+                              locale
+                            )}
                           </span>
-                          {itemPricing.isWholesale && (
-                            <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-extrabold uppercase">
-                              {t.b2bRevenue.wholesaleBadge}
+                          {quotedNearExpiryPct > 0 &&
+                            quotedOriginalTotal !== null &&
+                            quotedLineTotal !== null &&
+                            quotedOriginalTotal > quotedLineTotal && (
+                              <span className="ml-1.5 text-[10px] text-stone-400 line-through tabular-nums">
+                                {formatVND(quotedOriginalTotal, locale)}
+                              </span>
+                            )}
+                          {quotedNearExpiryPct > 0 ? (
+                            <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[9px] font-semibold tabular-nums">
+                              {locale === 'en'
+                                ? `Near-expiry -${quotedNearExpiryPct}%`
+                                : `Cận date -${quotedNearExpiryPct}%`}
                             </span>
+                          ) : (
+                            itemPricing.isWholesale && (
+                              <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-extrabold uppercase">
+                                {t.b2bRevenue.wholesaleBadge}
+                              </span>
+                            )
                           )}
                         </div>
 

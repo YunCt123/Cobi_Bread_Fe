@@ -46,6 +46,7 @@ import {
   ClipboardCheck,
   BarChart3,
   QrCode,
+  Percent,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import {
@@ -402,6 +403,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
               badgeTone: 'red',
             },
             {
+              label: locale === 'en' ? 'Near-Expiry Discount' : 'Giảm Giá Cận Date',
+              href: '/admin/near-expiry-discount',
+              icon: <Percent className="w-4 h-4 shrink-0" />,
+            },
+            {
               label: locale === 'en' ? 'B2B Requests' : 'Yêu Cầu B2B',
               href: '/admin/b2b-rfq',
               icon: <Briefcase className="w-4 h-4 shrink-0" />,
@@ -502,6 +508,11 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             icon: <Boxes className="w-4 h-4 shrink-0" />,
             badgeCount: expiringSoonBatchesCount,
             badgeTone: 'red',
+          },
+          {
+            label: locale === 'en' ? 'Near-Expiry Discount' : 'Giảm Giá Cận Date',
+            href: '/manager/near-expiry-discount',
+            icon: <Percent className="w-4 h-4 shrink-0" />,
           },
           {
             label: locale === 'en' ? 'Staff Stock Reports' : 'Báo Tồn Nhân Viên',
