@@ -295,7 +295,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         render: (row) => (
           <div className="text-xs">
             <p className="font-bold text-[#231812]">
-              {row.shippingAddress?.recipientName || row.user?.fullName || '—'}
+              {row.shippingAddress?.recipientName || row.customerName || row.user?.fullName || '—'}
             </p>
             <p className="font-mono text-[11px] text-stone-500">
               {row.shippingAddress?.phone || row.customerPhone || ''}
@@ -308,7 +308,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         header: t.vietQr.colBranch,
         className: 'whitespace-nowrap text-xs font-semibold text-[#231812]',
         render: (row) =>
-          row.branch ? getLocalizedBranchName(row.branch, locale) : '—',
+          row.branch ? getLocalizedBranchName(row.branch, locale) : row.branchName || '—',
       },
       {
         key: 'method',
@@ -424,7 +424,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
           stickyHeader
           columns={configColumns}
           data={visibleBranchConfigs}
-          keyExtractor={(row) => row.branchId}
+          keyExtractor={(row, idx) => row.branchId || row.config?.id || `branch-cfg-${idx}`}
           isLoading={loadingConfigs}
           emptyState={
             <EmptyState
@@ -442,7 +442,9 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
           stickyHeader
           columns={pendingColumns}
           data={pendingTransfers}
-          keyExtractor={(row) => row.id}
+          keyExtractor={(row, idx) =>
+            row.id || row.orderId || row.orderCode || `pending-${idx}`
+          }
           isLoading={loadingPending}
           emptyState={
             <EmptyState

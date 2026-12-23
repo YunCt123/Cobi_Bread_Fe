@@ -136,7 +136,12 @@ test('Mục 4: paymentService calls exact BE VietQR config, availability, tracki
       };
     }
     if (url === API_ENDPOINTS.PAYMENTS.PENDING_TRANSFERS) {
-      return { data: [{ id: 'ord-1', orderCode: 'CB-20261220-1111', paymentStatus: 'UNPAID' }] };
+      return {
+        data: [
+          { orderId: 'ord-1', orderCode: 'CB-20261220-1111', paymentStatus: 'UNPAID' },
+          { id: 'ord-2', orderCode: 'CB-20261220-2222', paymentStatus: 'UNPAID' },
+        ],
+      };
     }
     return { data: { branchId: 'b-1', config: null } };
   }) as typeof api.get;
@@ -190,7 +195,10 @@ test('Mục 4: paymentService calls exact BE VietQR config, availability, tracki
     await paymentService.toggleBranchConfig('b-1', false);
 
     const pending = await paymentService.listPendingTransfers({ branchId: 'b-1' });
-    assert.equal(pending.length, 1);
+    assert.equal(pending.length, 2);
+    assert.equal(pending[0].id, 'ord-1', 'must normalize BE orderId to non-empty id for React keys');
+    assert.equal(pending[0].orderId, 'ord-1');
+    assert.equal(pending[1].id, 'ord-2');
 
     await paymentService.confirmManualPayment('ord-1', {
       paymentReference: 'FT123456',

@@ -142,7 +142,15 @@ export const paymentService = {
     >(API_ENDPOINTS.PAYMENTS.PENDING_TRANSFERS, {
       params: Object.keys(cleanParams).length > 0 ? cleanParams : undefined,
     });
-    return unwrapArray(data);
+    // BE listPendingTransfers returns `orderId` (not `id`); normalize so React keys and confirm modal always receive a valid id.
+    return unwrapArray(data).map((row) => {
+      const resolvedId = row.id || row.orderId || row.orderCode;
+      return {
+        ...row,
+        id: resolvedId,
+        orderId: row.orderId || row.id,
+      };
+    });
   },
 
   confirmManualPayment: async (

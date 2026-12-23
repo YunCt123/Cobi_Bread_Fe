@@ -126,6 +126,9 @@ export interface TrackedOrderPaymentInfo {
 }
 
 export type PendingTransferOrder = Order & {
+  orderId?: string;
+  branchName?: string | null;
+  customerName?: string | null;
   paymentExpiresAt?: string | null;
   isExpired?: boolean;
 };
