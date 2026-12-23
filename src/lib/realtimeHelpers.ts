@@ -5,10 +5,13 @@ export const REALTIME_EVENTS = {
   BRANCH_UPDATED: 'branch:updated',
   ORDER_CREATED: 'order:created',
   ORDER_UPDATED: 'order:updated',
+  PAYMENT_STATUS: 'payment:status',
   B2B_CREATED: 'b2b:created',
   B2B_UPDATED: 'b2b:updated',
   BRANCH_SUBSCRIBE: 'branch:subscribe',
   BRANCH_UNSUBSCRIBE: 'branch:unsubscribe',
+  ORDER_SUBSCRIBE: 'order:subscribe',
+  ORDER_UNSUBSCRIBE: 'order:unsubscribe',
 } as const;
 
 export type RealtimeEventName =

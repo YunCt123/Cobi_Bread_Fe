@@ -1,5 +1,6 @@
 import type { Role } from '@/types/auth';
 import type { OrderSource } from '@/types/order';
+import type { ProductBranchPricing } from '@/types/nearExpiry';
 
 export interface ProductPricingSource {
   price: number;
@@ -7,12 +8,16 @@ export interface ProductPricingSource {
   wholesalePrice?: number | null;
   effectiveWholesalePrice?: number | null;
   b2bPrice?: number | null;
+  branchPricing?: ProductBranchPricing | null;
 }
 
 export interface ResolvedProductPricing {
   displayPrice: number;
   retailPrice: number;
+  originalPrice: number;
+  discountPercent: number;
   isWholesale: boolean;
+  isNearExpiry: boolean;
   showRetailStrikethrough: boolean;
 }
 
@@ -25,9 +30,10 @@ function toFiniteNonNegative(val: unknown): number | null {
 /**
  * Resolves unit price for Storefront product display.
  * - Backend is ALWAYS the source of truth: FE never invents a discount.
+ * - Near-expiry pricing (`branchPricing.isNearExpiryApplied`) is honored strictly as BE returned it.
  * - Wholesale pricing & "Giá sỉ" badge are ONLY shown when userRole === 'B2B'
  *   AND BE explicitly returned wholesale fields.
- * - Guests / CUSTOMER / other roles strictly see retail price with zero wholesale leakage.
+ * - Guests / CUSTOMER / other roles strictly see retail price (or BE near-expiry price) with zero wholesale leakage.
  */
 export function resolveProductPricing(
   product: ProductPricingSource,
@@ -38,11 +44,38 @@ export function resolveProductPricing(
   const retailPrice =
     explicitRetail !== null && explicitRetail > 0 ? explicitRetail : basePrice;
 
+  const bp = product.branchPricing;
+  const nearExpiryApplied = Boolean(
+    bp &&
+      bp.isNearExpiryApplied &&
+      Number.isFinite(bp.discountPercent) &&
+      bp.discountPercent > 0 &&
+      Number.isFinite(bp.effectivePrice) &&
+      bp.effectivePrice >= 0
+  );
+
+  if (nearExpiryApplied && bp) {
+    const originalPrice = toFiniteNonNegative(bp.originalPrice) ?? retailPrice;
+    const effectivePrice = toFiniteNonNegative(bp.effectivePrice) ?? retailPrice;
+    return {
+      displayPrice: effectivePrice,
+      retailPrice,
+      originalPrice,
+      discountPercent: Math.round(bp.discountPercent),
+      isWholesale: false,
+      isNearExpiry: true,
+      showRetailStrikethrough: originalPrice > effectivePrice,
+    };
+  }
+
   if (userRole !== 'B2B') {
     return {
       displayPrice: retailPrice,
       retailPrice,
+      originalPrice: retailPrice,
+      discountPercent: 0,
       isWholesale: false,
+      isNearExpiry: false,
       showRetailStrikethrough: false,
     };
   }
@@ -57,7 +90,10 @@ export function resolveProductPricing(
     return {
       displayPrice: retailPrice,
       retailPrice,
+      originalPrice: retailPrice,
+      discountPercent: 0,
       isWholesale: false,
+      isNearExpiry: false,
       showRetailStrikethrough: false,
     };
   }
@@ -65,7 +101,10 @@ export function resolveProductPricing(
   return {
     displayPrice: wholesaleCandidate,
     retailPrice,
+    originalPrice: retailPrice,
+    discountPercent: 0,
     isWholesale: true,
+    isNearExpiry: false,
     showRetailStrikethrough: retailPrice > wholesaleCandidate,
   };
 }
@@ -93,7 +132,10 @@ export function resolveCartItemPricing(
     return {
       displayPrice: retailPrice,
       retailPrice,
+      originalPrice: retailPrice,
+      discountPercent: 0,
       isWholesale: false,
+      isNearExpiry: false,
       showRetailStrikethrough: false,
     };
   }
@@ -103,7 +145,10 @@ export function resolveCartItemPricing(
     return {
       displayPrice: storedWholesale,
       retailPrice,
+      originalPrice: retailPrice,
+      discountPercent: 0,
       isWholesale: true,
+      isNearExpiry: false,
       showRetailStrikethrough: retailPrice > storedWholesale,
     };
   }
@@ -111,7 +156,10 @@ export function resolveCartItemPricing(
   return {
     displayPrice: storedBase,
     retailPrice,
+    originalPrice: storedBase,
+    discountPercent: 0,
     isWholesale: false,
+    isNearExpiry: false,
     showRetailStrikethrough: false,
   };
 }

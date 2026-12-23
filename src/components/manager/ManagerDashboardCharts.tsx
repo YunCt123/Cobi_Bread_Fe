@@ -16,12 +16,14 @@ import {
 import {
   DASHBOARD_CHART_COLORS,
   DashboardChartTooltip,
-  STORAGE_DONUT_COLORS,
   formatCompactVndAxis,
 } from '@/components/admin/DashboardChartPrimitives';
+import {
+  prepareStorageDonutSlices,
+  type StorageDonutInputItem,
+} from '@/utils/dashboardCharts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const STORAGE_COLORS = ['#0F766E', '#0284C7', '#D97706'];
 
 export function ManagerRevenueAreaChart({
   data,
@@ -84,32 +86,34 @@ export function ManagerStorageDonutChart({
   data,
   locale,
 }: {
-  data: any[];
+  data: StorageDonutInputItem[];
   locale: 'vi' | 'en';
 }) {
+  const { slices, paddingAngle } = React.useMemo(
+    () => prepareStorageDonutSlices(data),
+    [data]
+  );
+
+  if (slices.length === 0) return null;
+
   return (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
         <Pie
-          data={data}
+          data={slices}
           dataKey="revenue"
           nameKey={locale === 'en' ? 'labelEn' : 'labelVi'}
           cx="50%"
           cy="50%"
           innerRadius={50}
           outerRadius={80}
-          paddingAngle={4}
+          paddingAngle={paddingAngle}
           stroke="#ffffff"
           strokeWidth={2}
+          isAnimationActive={false}
         >
-          {data.map((entry, idx) => (
-            <Cell
-              key={entry.storageType}
-              fill={
-                STORAGE_DONUT_COLORS[entry.storageType] ||
-                STORAGE_COLORS[idx % STORAGE_COLORS.length]
-              }
-            />
+          {slices.map((entry) => (
+            <Cell key={entry.storageType} fill={entry.color} />
           ))}
         </Pie>
         <Tooltip content={<DashboardChartTooltip currencyKeys={['revenue']} />} />

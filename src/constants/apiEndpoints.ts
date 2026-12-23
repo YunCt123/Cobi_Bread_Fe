@@ -10,6 +10,8 @@ export const API_ENDPOINTS = {
     REGIONS: '/branches/regions',
     BY_ID: (id: string) => `/branches/${id}`,
     STATUS: (id: string) => `/branches/${id}/status`,
+    NEAR_EXPIRY_DISCOUNT: (branchId: string) =>
+      `/branches/${branchId}/near-expiry-discount`,
   },
   CATEGORIES: {
     BASE: '/categories',
@@ -31,10 +33,14 @@ export const API_ENDPOINTS = {
   },
   ORDERS: {
     BASE: '/orders',
+    QUOTE: '/orders/quote',
     BY_ID: (id: string) => `/orders/${id}`,
     MY_ORDERS: '/orders/my-orders',
     STATUS: (id: string) => `/orders/${id}/status`,
     ASSIGN_BRANCH: (id: string) => `/orders/${id}/assign-branch`,
+    RESTORE: (id: string) => `/orders/${id}/restore`,
+    RECREATE: (id: string) => `/orders/${id}/recreate`,
+    ARCHIVE: (id: string) => `/orders/${id}/archive`,
     PACKING_SLIP: (id: string) => `/orders/${id}/packing-slip`,
     PAY_VNPAY: (id: string) => `/orders/${id}/pay/vnpay`,
     PAYMENT_INFO: (id: string) => `/orders/${id}/payment-info`,
@@ -50,6 +56,10 @@ export const API_ENDPOINTS = {
     PENDING_TRANSFERS: '/payments/pending-transfers',
     CONFIRM_ORDER: (orderId: string) => `/payments/orders/${orderId}/confirm`,
     VNPAY_VERIFY_RETURN: '/payments/vnpay/verify-return',
+    PAYOS_STATUS: '/payments/payos/status',
+    PAYOS_CREATE_LINK: '/payments/payos/create-link',
+    PAYOS_UNMATCHED: '/payments/payos/unmatched',
+    PAYOS_UNMATCHED_ASSIGN: (id: string) => `/payments/payos/unmatched/${id}/assign`,
   },
   USERS: {
     BASE: '/users',
@@ -79,6 +89,12 @@ export const API_ENDPOINTS = {
     SALES_REPORT: '/staff/reports/sales',
     STOCK_REPORTS: '/staff/stock-reports',
     MARK_STOCK_REPORT_READ: (id: string) => `/staff/stock-reports/${id}/read`,
+  },
+  MANAGER_STAFF: {
+    BASE: '/manager/staff',
+    BY_ID: (id: string) => `/manager/staff/${id}`,
+    STATUS: (id: string) => `/manager/staff/${id}/status`,
+    RESET_PASSWORD: (id: string) => `/manager/staff/${id}/reset-password`,
   },
   ANALYTICS: {
     ADMIN_OVERVIEW: '/analytics/admin-overview',

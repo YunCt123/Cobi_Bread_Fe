@@ -47,6 +47,15 @@ export const ORDER_SOURCE_BADGE_STYLES = {
   RETAIL: 'bg-orange-50 text-[#9A3412] border-orange-200',
 } as const;
 
+export const ARCHIVED_ORDER_BADGE_STYLE =
+  'bg-stone-100 text-stone-600 border-stone-200' as const;
+
+export const PAYOS_UNMATCHED_STATUS_STYLES = {
+  UNMATCHED: 'bg-amber-50 text-amber-800 border-amber-200',
+  ASSIGNED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  IGNORED: 'bg-stone-100 text-stone-600 border-stone-200',
+} as const;
+
 export const ORDER_STATUS_DOT_COLORS: Record<OrderStatus, string> = {
   PENDING: 'bg-amber-500',
   PAID: 'bg-sky-500',

@@ -228,7 +228,25 @@ export default function ProductCard({
         {/* Price & Add to Cart Button */}
         <div className="pt-3.5 border-t border-stone-100 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            {pricing.isWholesale ? (
+            {pricing.isNearExpiry ? (
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-semibold tabular-nums">
+                    {locale === 'en'
+                      ? `Near-expiry -${pricing.discountPercent}%`
+                      : `Cận date -${pricing.discountPercent}%`}
+                  </span>
+                  {pricing.showRetailStrikethrough && (
+                    <span className="text-[11px] font-semibold text-stone-400 line-through tabular-nums">
+                      {formatCurrencyVND(pricing.originalPrice, locale)}
+                    </span>
+                  )}
+                </div>
+                <span className="block text-base sm:text-lg font-black text-[#F37021] tracking-tight tabular-nums">
+                  {formatCurrencyVND(pricing.displayPrice, locale)}
+                </span>
+              </div>
+            ) : pricing.isWholesale ? (
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold uppercase tracking-wider">

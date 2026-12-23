@@ -10,6 +10,7 @@ import type {
   VnpayCreatePaymentResponse,
   VnpayVerifyReturnResponse,
 } from '@/types/order';
+import type { QuoteOrderInput, QuoteOrderResponse } from '@/types/nearExpiry';
 
 function unwrap<T>(payload: T | { data?: T }): T {
   if (payload && typeof payload === 'object' && 'data' in payload && payload.data !== undefined) {
@@ -29,6 +30,13 @@ export interface OrdersMeta {
 }
 
 export const orderService = {
+  quote: async (payload: QuoteOrderInput): Promise<QuoteOrderResponse> => {
+    const { data } = await api.post<QuoteOrderResponse | { data?: QuoteOrderResponse }>(
+      API_ENDPOINTS.ORDERS.QUOTE,
+      payload
+    );
+    return unwrap(data);
+  },
   create: async (payload: CreateOrderInput): Promise<Order> => {
     const { data } = await api.post<Order>(API_ENDPOINTS.ORDERS.BASE, payload);
     return data;
@@ -55,6 +63,7 @@ export const orderService = {
     source?: OrderSource;
     posOnly?: boolean;
     status?: OrderStatus;
+    includeArchived?: boolean;
     lang?: string;
   }): Promise<Order[]> => {
     const cleanParams = params
@@ -75,6 +84,7 @@ export const orderService = {
     source?: OrderSource;
     posOnly?: boolean;
     statusGroup?: string;
+    includeArchived?: boolean;
     search?: string;
     page: number;
     limit: number;
@@ -107,6 +117,24 @@ export const orderService = {
       branchId,
     });
     return data;
+  },
+  restore: async (id: string): Promise<Order> => {
+    const { data } = await api.post<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.RESTORE(id)
+    );
+    return unwrap(data);
+  },
+  recreate: async (id: string): Promise<Order> => {
+    const { data } = await api.post<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.RECREATE(id)
+    );
+    return unwrap(data);
+  },
+  archive: async (id: string): Promise<Order> => {
+    const { data } = await api.patch<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.ARCHIVE(id)
+    );
+    return unwrap(data);
   },
   getPackingSlip: async (id: string, lang?: string): Promise<OrderPackingSlip> => {
     const { data } = await api.get<OrderPackingSlip | { data?: OrderPackingSlip }>(

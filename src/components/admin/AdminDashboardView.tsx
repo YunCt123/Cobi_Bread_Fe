@@ -72,6 +72,7 @@ import {
   ChartEmptyState,
   DASHBOARD_CHART_COLORS,
   DashboardChartTooltip,
+  REVENUE_CHANNEL_COLORS,
   formatCompactVndAxis,
 } from '@/components/admin/DashboardChartPrimitives';
 
@@ -224,22 +225,22 @@ export function AdminDashboardView() {
     {
       id: 'all',
       label: t.b2bRevenue.sourceAll,
-      dotColor: DASHBOARD_CHART_COLORS.espresso,
+      dotColor: REVENUE_CHANNEL_COLORS.all,
     },
     {
       id: 'retail',
       label: t.b2bRevenue.sourceRetail,
-      dotColor: DASHBOARD_CHART_COLORS.primary,
+      dotColor: REVENUE_CHANNEL_COLORS.retail,
     },
     {
       id: 'pos',
       label: t.b2bRevenue.sourcePos,
-      dotColor: DASHBOARD_CHART_COLORS.teal,
+      dotColor: REVENUE_CHANNEL_COLORS.pos,
     },
     {
       id: 'b2b',
       label: t.b2bRevenue.sourceB2b,
-      dotColor: DASHBOARD_CHART_COLORS.blue,
+      dotColor: REVENUE_CHANNEL_COLORS.b2b,
     },
   ];
   const activeSourceLabel =
@@ -620,20 +621,31 @@ export function AdminDashboardView() {
                       key={`summary-${opt.id}`}
                       type="button"
                       onClick={() => setSource(opt.id)}
+                      style={
+                        isActive
+                          ? {
+                              borderColor: opt.dotColor,
+                              boxShadow: `0 0 0 1px ${opt.dotColor}26`,
+                            }
+                          : undefined
+                      }
                       className={`text-left rounded-xl px-3 py-2 border transition-all cursor-pointer ${
                         isActive
-                          ? 'bg-orange-50/70 border-[#F37021] ring-1 ring-[#F37021]/25'
+                          ? 'bg-white'
                           : 'bg-[#FAF7F2]/80 border-stone-200/80 hover:border-stone-300'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-stone-600">
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: opt.dotColor }}
                         />
                         <span className="truncate">{opt.label}</span>
                       </span>
-                      <span className="block text-xs sm:text-sm font-bold text-[#231812] tabular-nums mt-0.5 truncate">
+                      <span
+                        className="block text-xs sm:text-sm font-semibold tabular-nums mt-0.5 truncate"
+                        style={{ color: isActive ? opt.dotColor : '#231812' }}
+                      >
                         {formatCurrencyVND(metric?.revenue ?? 0)}
                       </span>
                       <span className="block text-[10px] text-stone-500 tabular-nums">

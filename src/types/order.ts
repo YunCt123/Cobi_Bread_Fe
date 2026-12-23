@@ -12,7 +12,7 @@ export type OrderStatus =
   | 'DELIVERED'
   | 'CANCELLED';
 
-export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER' | 'VIETQR';
+export type ActivePaymentMethod = 'COD' | 'BANK_TRANSFER' | 'VIETQR' | 'PAYOS';
 
 export type PaymentMethod = ActivePaymentMethod | 'CASH' | 'VNPAY' | 'MOMO';
 
@@ -74,6 +74,9 @@ export interface Order {
   paymentExpiresAt?: string | null;
   isExpired?: boolean;
   paymentReference?: string | null;
+  archivedAt?: string | null;
+  restoredAt?: string | null;
+  recreatedFromOrderId?: string | null;
   vietQr?: VietQrRawPayload | null;
   deliveryType: DeliveryType;
   subtotal?: number;

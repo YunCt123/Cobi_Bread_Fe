@@ -179,7 +179,9 @@ export interface BranchOverviewAnalytics {
   sourceBreakdown?: Record<AnalyticsRevenueSource, SourceBreakdownMetric>;
   kpis: {
     todayRevenue: number;
+    todayOrders?: number;
     periodRevenue: number;
+    totalOrders?: number;
     pendingOrdersCount: number;
     shippingOrdersCount: number;
     completedOrdersCount: number;
@@ -198,9 +200,11 @@ export interface BranchOverviewAnalytics {
     labelEn: string;
     revenue: number;
     units: number;
+    stockQuantity?: number;
     percentage: number;
   }>;
   topProducts: TopProductMetric[];
+  recentOrders?: DashboardRecentOrderItem[];
 }
 
 export type AdminOverviewStats = AdminOverviewAnalytics;

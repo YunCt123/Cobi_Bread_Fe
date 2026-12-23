@@ -921,6 +921,16 @@ export default function InventoryFefoBoard({
                   );
                 }
                 const risk = getBatchFefoRisk(batch.expiresAt, locale);
+                if (risk.hoursLeft <= 0) {
+                  return (
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${BATCH_STATUS_STYLES.EXPIRED}`}
+                      title={t.cancelledOrders.expiredPendingTransitionNote}
+                    >
+                      {risk.label}
+                    </span>
+                  );
+                }
                 return (
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${risk.badgeClass}`}

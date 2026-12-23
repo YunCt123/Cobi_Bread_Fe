@@ -85,12 +85,13 @@ function ProductsContent() {
     queryFn: () => categoriesApi.getAll(locale),
   });
 
-  // Fetch Products based on query + ?lang= (scoped by B2B/RETAIL pricing cache)
+  // Fetch Products based on query + ?lang= + ?branchId= (scoped by B2B/RETAIL pricing cache)
   const { data: productData, isLoading } = useQuery({
     queryKey: [
       'products',
       locale,
       pricingScope,
+      activeBranch?.id ?? null,
       categorySlugParam,
       storageTypeParam,
       isB2bParam,
@@ -106,6 +107,7 @@ function ProductsContent() {
         page: pageParam,
         limit: 12,
         lang: locale,
+        branchId: activeBranch?.id || undefined,
       }),
   });
 
@@ -127,6 +129,7 @@ function ProductsContent() {
     ],
     (_payload, eventName) => {
       if (eventName === REALTIME_EVENTS.INVENTORY_UPDATED) {
+        queryClient.invalidateQueries({ queryKey: ['products'] });
         if (activeBranch?.id) {
           queryClient.invalidateQueries({
             queryKey: ['branch-availability-snapshot', activeBranch.id],
@@ -144,6 +147,7 @@ function ProductsContent() {
       } else if (eventName === REALTIME_EVENTS.BRANCH_UPDATED) {
         queryClient.invalidateQueries({ queryKey: ['branches'] });
         queryClient.invalidateQueries({ queryKey: ['branches-geo'] });
+        queryClient.invalidateQueries({ queryKey: ['products'] });
       }
     }
   );

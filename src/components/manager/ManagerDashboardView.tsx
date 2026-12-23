@@ -10,10 +10,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
-const ManagerRevenueAreaChart = dynamic(
+const AdminRevenueAreaChart = dynamic(
   () =>
-    import('@/components/manager/ManagerDashboardCharts').then(
-      (m) => m.ManagerRevenueAreaChart
+    import('@/components/admin/AdminDashboardCharts').then(
+      (m) => m.AdminRevenueAreaChart
     ),
   { ssr: false, loading: () => <div className="h-full rounded-xl bg-stone-100 animate-pulse" /> }
 );
@@ -36,12 +36,18 @@ import {
   Boxes,
 } from 'lucide-react';
 import { PortalShell } from '@/components/layout/PortalShell';
-import { PortalPageHeader, RankBadge } from '@/components/common';
+import {
+  FilterPills,
+  PortalPageHeader,
+  RankBadge,
+  StatusBadge,
+} from '@/components/common';
 import { useAuthStore } from '@/stores/auth.store';
 import { branchesApi, authApi, analyticsApi } from '@/services';
-import { Branch } from '@/types';
+import type { AnalyticsRevenueSource, Branch } from '@/types';
 import {
   buildPortalInventoryFilterLink,
+  buildPortalOrderLink,
   buildPortalOrdersFilterLink,
 } from '@/utils/portalDeepLinks';
 import { getStorageBadge } from '@/components/storefront/ProductCard';
@@ -54,11 +60,10 @@ import {
   ChartEmptyState,
   DASHBOARD_CHART_COLORS,
   DashboardChartTooltip,
-  STORAGE_DONUT_COLORS,
+  REVENUE_CHANNEL_COLORS,
   formatCompactVndAxis,
 } from '@/components/admin/DashboardChartPrimitives';
-
-const STORAGE_COLORS = ['#0F766E', '#0284C7', '#D97706'];
+import { prepareStorageDonutSlices } from '@/utils/dashboardCharts';
 
 export function ManagerDashboardView() {
   const router = useRouter();
@@ -67,6 +72,7 @@ export function ManagerDashboardView() {
   const { t, locale } = useTranslation();
 
   const [days, setDays] = useState<7 | 30>(7);
+  const [source, setSource] = useState<AnalyticsRevenueSource>('all');
   const [branchDetails, setBranchDetails] = useState<Branch | null>(null);
   const mounted = useMounted();
 
@@ -120,9 +126,10 @@ export function ManagerDashboardView() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ['branch-overview-analytics', days, activeBranchId],
-    queryFn: () => analyticsApi.getBranchOverview(days, activeBranchId),
+    queryKey: ['branch-overview-analytics', days, activeBranchId, source],
+    queryFn: () => analyticsApi.getBranchOverview(days, activeBranchId, source),
     enabled: Boolean(isHydrated && user && user.role !== 'CUSTOMER'),
+    placeholderData: (prev) => prev,
   });
 
   if (!isHydrated || !user || user.role === 'CUSTOMER') {
@@ -134,9 +141,54 @@ export function ManagerDashboardView() {
   }
 
   const kpis = analytics?.kpis;
+  const sourceBreakdown = analytics?.sourceBreakdown;
   const dailyRevenueSeries = analytics?.dailyRevenue ?? analytics?.revenueSeries ?? [];
+  const hasChannelSeries =
+    source === 'all' &&
+    dailyRevenueSeries.some(
+      (d) =>
+        d.retailRevenue !== undefined ||
+        d.posRevenue !== undefined ||
+        d.b2bRevenue !== undefined
+    );
+  const sourceFilterOptions: Array<{
+    id: AnalyticsRevenueSource;
+    label: string;
+    dotColor: string;
+  }> = [
+    {
+      id: 'all',
+      label: t.b2bRevenue.sourceAll,
+      dotColor: REVENUE_CHANNEL_COLORS.all,
+    },
+    {
+      id: 'retail',
+      label: t.b2bRevenue.sourceRetail,
+      dotColor: REVENUE_CHANNEL_COLORS.retail,
+    },
+    {
+      id: 'pos',
+      label: t.b2bRevenue.sourcePos,
+      dotColor: REVENUE_CHANNEL_COLORS.pos,
+    },
+    {
+      id: 'b2b',
+      label: t.b2bRevenue.sourceB2b,
+      dotColor: REVENUE_CHANNEL_COLORS.b2b,
+    },
+  ];
+  const activeSourceLabel =
+    sourceFilterOptions.find((opt) => opt.id === source)?.label ?? t.b2bRevenue.sourceAll;
   const storageBreakdownSeries = analytics?.storageBreakdown ?? [];
+  const storageDonut = prepareStorageDonutSlices(storageBreakdownSeries);
+  const orderStatusBreakdown = analytics?.orderStatusBreakdown ?? [];
+  const paymentMethodBreakdown = analytics?.paymentMethodBreakdown ?? [];
+  const recentOrders = analytics?.recentOrders ?? [];
   const topProductsList = analytics?.topProducts ?? [];
+  const periodLabel =
+    dailyRevenueSeries.length > 0
+      ? `${dailyRevenueSeries[0].label} – ${dailyRevenueSeries[dailyRevenueSeries.length - 1].label}`
+      : `${days} ${locale === 'en' ? 'days' : 'ngày'}`;
   const branchName = branchDetails
     ? getLocalizedBranchName(branchDetails, locale)
     : user.branch
@@ -277,11 +329,17 @@ export function ManagerDashboardView() {
                 <p className="text-xl font-bold text-[#231812] tabular-nums">
                   {formatCurrencyVND(kpis?.todayRevenue)}
                 </p>
-                <span className="text-[11px] font-medium text-stone-500 mt-1 block">
+                <span className="text-[11px] font-medium text-stone-500 mt-1 block tabular-nums">
                   {locale === 'en'
-                    ? `${days}d total: ${formatCurrencyVND(kpis?.periodRevenue)}`
-                    : `Tổng ${days} ngày: ${formatCurrencyVND(kpis?.periodRevenue)}`}
+                    ? `${formatNumber(kpis?.todayOrders ?? 0)} orders today · ${days}d: ${formatCurrencyVND(kpis?.periodRevenue)} (${formatNumber(kpis?.totalOrders ?? 0)} orders)`
+                    : `${formatNumber(kpis?.todayOrders ?? 0)} đơn hôm nay · ${days} ngày: ${formatCurrencyVND(kpis?.periodRevenue)} (${formatNumber(kpis?.totalOrders ?? 0)} đơn)`}
                 </span>
+                {Number(kpis?.cancelledOrdersCount ?? 0) > 0 && (
+                  <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-medium text-red-700 tabular-nums">
+                    {formatNumber(kpis?.cancelledOrdersCount)}{' '}
+                    {locale === 'en' ? 'cancelled orders' : 'đơn đã hủy'}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -380,45 +438,149 @@ export function ManagerDashboardView() {
 
         {/* Charts Row: Area Chart (Branch Daily Revenue) + Donut Chart (Fresh vs Frozen Mix) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Area Chart */}
+          {/* Area Chart with Channel Filter */}
           <div className="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-[#231812]">
-                  {locale === 'en'
-                    ? `Branch Revenue Trend (${days} Days)`
-                    : `Doanh Thu Chi Nhánh Theo Ngày (${days} ngày)`}
-                </h2>
-                <p className="text-xs text-stone-500">
-                  {locale === 'en'
-                    ? 'Daily sales revenue generated by this store'
-                    : 'Biểu đồ doanh thu thực tế của riêng chi nhánh phụ trách'}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-[#231812]">
+                    {locale === 'en'
+                      ? `Branch Revenue Trend (${days} Days)`
+                      : `Doanh Thu Chi Nhánh Theo Ngày (${days} ngày)`}
+                  </h2>
+                  {isFetching && !isLoading && (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-orange-600" aria-hidden="true" />
+                  )}
+                </div>
+                <p className="text-xs text-stone-500 tabular-nums">
+                  {periodLabel} •{' '}
+                  <strong className="text-[var(--foreground)]">
+                    {formatCurrencyVND(kpis?.periodRevenue ?? 0)}
+                  </strong>
                 </p>
               </div>
-              <Link
-                href="/manager/reports"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#F37021] hover:underline"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>{locale === 'en' ? 'Export CSV →' : 'Xuất CSV →'}</span>
-              </Link>
+              <div className="flex items-center gap-2 flex-wrap">
+                <FilterPills
+                  ariaLabel={t.b2bRevenue.sourceFilterLabel}
+                  value={source}
+                  onChange={setSource}
+                  items={sourceFilterOptions.map((opt) => ({
+                    id: opt.id,
+                    label: opt.label,
+                    count: sourceBreakdown?.[opt.id]?.orders,
+                  }))}
+                />
+                <Link
+                  href="/manager/reports"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-orange-700 hover:underline whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{locale === 'en' ? 'Export CSV' : 'Xuất CSV'}</span>
+                </Link>
+              </div>
             </div>
 
-            <div className="h-72 w-full">
+            {sourceBreakdown && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {sourceFilterOptions.map((opt) => {
+                  const metric = sourceBreakdown[opt.id];
+                  const isActive = source === opt.id;
+                  return (
+                    <button
+                      key={`mgr-src-${opt.id}`}
+                      type="button"
+                      onClick={() => setSource(opt.id)}
+                      style={
+                        isActive
+                          ? {
+                              borderColor: opt.dotColor,
+                              boxShadow: `0 0 0 1px ${opt.dotColor}26`,
+                            }
+                          : undefined
+                      }
+                      className={`text-left rounded-xl px-3 py-2 border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-white'
+                          : 'bg-stone-50 border-stone-200/80 hover:border-stone-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-stone-600">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: opt.dotColor }}
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span
+                        className="block text-xs sm:text-sm font-semibold tabular-nums mt-0.5 truncate"
+                        style={{ color: isActive ? opt.dotColor : 'var(--foreground)' }}
+                      >
+                        {formatCurrencyVND(metric?.revenue ?? 0)}
+                      </span>
+                      <span className="block text-[10px] text-stone-600 tabular-nums">
+                        {formatNumber(metric?.orders ?? 0)} {locale === 'en' ? 'orders' : 'đơn'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className={`h-72 w-full transition-opacity ${isFetching && !isLoading ? 'opacity-65' : ''}`}>
               {!mounted || isLoading ? (
                 <div className="h-full rounded-xl bg-stone-100 animate-pulse" />
-              ) : dailyRevenueSeries.length === 0 ? (
+              ) : dailyRevenueSeries.length === 0 || (kpis?.periodRevenue ?? 0) === 0 ? (
                 <ChartEmptyState
                   message={
                     locale === 'en'
-                      ? 'No branch sales recorded in this period yet.'
-                      : 'Chưa có dữ liệu doanh thu chi nhánh trong kỳ này.'
+                      ? `No ${activeSourceLabel} sales recorded in this period yet.`
+                      : `Chưa có doanh thu (${activeSourceLabel}) của chi nhánh trong kỳ này.`
                   }
                 />
               ) : (
-                <ManagerRevenueAreaChart data={dailyRevenueSeries} locale={locale} />
+                <AdminRevenueAreaChart
+                  data={dailyRevenueSeries}
+                  hasChannelSeries={hasChannelSeries}
+                  source={source}
+                  activeSourceLabel={activeSourceLabel}
+                  locale={locale}
+                  sourceLabels={{
+                    retail: t.b2bRevenue.sourceRetail,
+                    pos: t.b2bRevenue.sourcePos,
+                    b2b: t.b2bRevenue.sourceB2b,
+                  }}
+                />
               )}
             </div>
+
+            {orderStatusBreakdown.length > 0 && (
+              <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="font-medium text-stone-600">
+                  {locale === 'en' ? 'Order Status:' : 'Trạng thái đơn:'}
+                </span>
+                {orderStatusBreakdown.map((st) => (
+                  <Link
+                    key={st.status}
+                    href={buildPortalOrdersFilterLink('MANAGER', {
+                      status: st.status,
+                      source: source === 'all' ? undefined : source,
+                    })}
+                    className="rounded-full transition-opacity hover:opacity-85"
+                  >
+                    <StatusBadge
+                      variant="order"
+                      value={st.status}
+                      className="text-[11px] tabular-nums"
+                      label={`${
+                        t.ordersPage.statuses[
+                          st.status as keyof typeof t.ordersPage.statuses
+                        ] ?? st.status
+                      }: ${formatNumber(st.count)}`}
+                    />
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Donut Chart: Fresh 0-10°C vs Frozen -18°C vs Ambient */}
@@ -438,7 +600,7 @@ export function ManagerDashboardView() {
 
             {!mounted || isLoading ? (
               <div className="h-72 rounded-xl bg-stone-100 animate-pulse" />
-            ) : storageBreakdownSeries.every((s) => Number(s.revenue || 0) === 0) ? (
+            ) : !storageDonut.hasData ? (
               <div className="h-72">
                 <ChartEmptyState
                   message={
@@ -455,7 +617,7 @@ export function ManagerDashboardView() {
                 </div>
 
                 <div className="sm:col-span-6 space-y-3">
-                  {storageBreakdownSeries.map((entry, idx) => (
+                  {storageDonut.legendItems.map((entry) => (
                     <div
                       key={entry.storageType}
                       className="flex items-center justify-between gap-2 text-xs"
@@ -463,11 +625,7 @@ export function ManagerDashboardView() {
                       <span className="inline-flex items-center gap-2 min-w-0 font-semibold text-[#231812]">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor:
-                              STORAGE_DONUT_COLORS[entry.storageType] ||
-                              STORAGE_COLORS[idx % STORAGE_COLORS.length],
-                          }}
+                          style={{ backgroundColor: entry.color }}
                         />
                         <span className="truncate">
                           {locale === 'en' ? entry.labelEn : entry.labelVi}
@@ -485,6 +643,112 @@ export function ManagerDashboardView() {
                   ))}
                 </div>
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Payment Method Breakdown + Recent Orders (scoped strictly to branch) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 bg-white rounded-2xl p-5 sm:p-6 border border-black/5 shadow-2xs space-y-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-semibold text-[var(--foreground)]">
+                {locale === 'en' ? 'Payment Methods' : 'Phương Thức Thanh Toán'}
+              </h2>
+              <p className="text-xs text-stone-600">{periodLabel}</p>
+            </div>
+            {paymentMethodBreakdown.length === 0 ? (
+              <p className="py-6 text-center text-xs text-stone-600">
+                {locale === 'en' ? 'No payment data in this period.' : 'Chưa có dữ liệu thanh toán trong kỳ.'}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {paymentMethodBreakdown.map((pm) => (
+                  <div
+                    key={pm.method}
+                    className="rounded-xl border border-stone-200/80 bg-stone-50 px-3.5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-xs font-semibold text-[var(--foreground)]">
+                        {pm.method === 'BANK_TRANSFER'
+                          ? locale === 'en'
+                            ? 'Bank transfer'
+                            : 'Chuyển khoản'
+                          : pm.method}
+                      </p>
+                      <p className="text-[11px] text-stone-600 tabular-nums">
+                        {formatNumber(pm.count)} {locale === 'en' ? 'orders' : 'đơn'}
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold text-orange-700 tabular-nums">
+                      {formatCurrencyVND(pm.revenue ?? 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-8 bg-white rounded-2xl border border-black/5 shadow-2xs overflow-hidden">
+            <div className="p-5 border-b border-stone-100 flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-[var(--foreground)]">
+                {t.branchDashboard.recentOrdersTitle}
+              </h2>
+              <Link
+                href={buildPortalOrdersFilterLink('MANAGER', {
+                  source: source === 'all' ? undefined : source,
+                })}
+                className="text-xs font-semibold text-orange-700 hover:underline shrink-0"
+              >
+                {t.branchDashboard.viewAllOrders}
+              </Link>
+            </div>
+            {recentOrders.length === 0 ? (
+              <div className="p-8 text-center text-xs text-stone-600">
+                {t.branchDashboard.recentOrdersEmpty}
+              </div>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {recentOrders.map((o) => (
+                  <li key={o.id}>
+                    <Link
+                      href={buildPortalOrderLink('MANAGER', o.orderCode || o.id)}
+                      className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-orange-50/40 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-semibold text-orange-700 truncate">
+                          {o.orderCode}
+                        </p>
+                        <p className="text-[11px] text-stone-600 truncate">
+                          {o.customerName || '—'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <StatusBadge
+                          variant="source"
+                          value={o.source}
+                          className="px-2 py-0.5 text-[10px]"
+                          label={
+                            o.source === 'B2B'
+                              ? t.b2bRevenue.sourceB2b
+                              : o.source === 'POS'
+                              ? t.b2bRevenue.sourcePos
+                              : t.b2bRevenue.sourceRetail
+                          }
+                        />
+                        <StatusBadge
+                          variant="order"
+                          value={o.status}
+                          className="px-2 py-0.5 text-[10px]"
+                          label={t.ordersPage.statuses[o.status] ?? o.status}
+                        />
+                        <span className="text-xs font-semibold text-[var(--foreground)] tabular-nums">
+                          {formatCurrencyVND(o.totalAmount)}
+                        </span>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>

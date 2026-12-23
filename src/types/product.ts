@@ -1,4 +1,5 @@
 import type { PaginatedMeta } from './api';
+import type { ProductBranchPricing } from './nearExpiry';
 
 export type StorageType = 'FRESH' | 'FROZEN' | 'AMBIENT';
 
@@ -54,7 +55,9 @@ export interface Product {
   retailPrice?: number | null;
   wholesalePrice?: number | null;
   effectiveWholesalePrice?: number | null;
+  effectivePrice?: number | null;
   b2bPrice?: number | null;
+  branchPricing?: ProductBranchPricing | null;
   quantity?: number;
   netWeightG: number;
   storageType: StorageType;
@@ -86,6 +89,7 @@ export interface QueryProductParams {
   page?: number;
   limit?: number;
   lang?: string;
+  branchId?: string;
   includeInactive?: boolean;
 }
 
