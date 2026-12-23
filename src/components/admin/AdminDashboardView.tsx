@@ -54,7 +54,9 @@ import {
 } from '@/components/ui/select';
 import {
   buildPortalBatchLink,
+  buildPortalInventoryFilterLink,
   buildPortalOrderLink,
+  buildPortalOrdersFilterLink,
   buildPortalProductLink,
 } from '@/utils/portalDeepLinks';
 import {
@@ -421,7 +423,14 @@ export function AdminDashboardView() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {/* 1. Total Revenue */}
-            <div className="bg-white rounded-2xl p-5 border border-black/5 shadow-2xs flex flex-col justify-between gap-3">
+            <Link
+              href={buildPortalOrdersFilterLink('ADMIN', {
+                tab: 'COMPLETED_GROUP',
+                source: source === 'all' ? undefined : source,
+                branchId,
+              })}
+              className="group bg-white hover:bg-orange-50/35 rounded-2xl p-5 border border-black/5 hover:border-orange-200 shadow-2xs flex flex-col justify-between gap-3 transition-colors"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-stone-500">
                   {locale === 'en' ? 'Total Revenue' : 'Tổng doanh thu'}
@@ -439,10 +448,17 @@ export function AdminDashboardView() {
                   {locale === 'en' ? `vs prev ${days}d` : `so với ${days} ngày trước`}
                 </span>
               </div>
-            </div>
+            </Link>
 
             {/* 2. Total Orders */}
-            <div className="bg-white rounded-2xl p-5 border border-black/5 shadow-2xs flex flex-col justify-between gap-3">
+            <Link
+              href={buildPortalOrdersFilterLink('ADMIN', {
+                tab: 'ALL',
+                source: source === 'all' ? undefined : source,
+                branchId,
+              })}
+              className="group bg-white hover:bg-blue-50/35 rounded-2xl p-5 border border-black/5 hover:border-blue-200 shadow-2xs flex flex-col justify-between gap-3 transition-colors"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-stone-500">
                   {locale === 'en' ? 'Total Orders' : 'Tổng đơn hàng'}
@@ -463,7 +479,7 @@ export function AdminDashboardView() {
                   {locale === 'en' ? 'order growth' : 'tăng trưởng đơn'}
                 </span>
               </div>
-            </div>
+            </Link>
 
             {/* 3. Average Order Value (AOV) */}
             <div className="bg-white rounded-2xl p-5 border border-black/5 shadow-2xs flex flex-col justify-between gap-3">
@@ -516,7 +532,10 @@ export function AdminDashboardView() {
 
             {/* 5. Expiring FEFO Batches */}
             <Link
-              href="/admin/inventory"
+              href={buildPortalInventoryFilterLink('ADMIN', {
+                tab: Number(kpis?.expiredBatchesCount ?? 0) > 0 ? 'EXPIRED' : 'NEAR_EXPIRY',
+                branchId,
+              })}
               className="group bg-white hover:bg-red-50/30 rounded-2xl p-5 border border-black/5 hover:border-red-200 shadow-2xs flex flex-col justify-between gap-3 transition-all"
             >
               <div className="flex items-center justify-between">
@@ -816,17 +835,26 @@ export function AdminDashboardView() {
                   {locale === 'en' ? 'Order Status:' : 'Trạng thái đơn:'}
                 </span>
                 {orderStatusBreakdown.map((st) => (
-                  <StatusBadge
+                  <Link
                     key={st.status}
-                    variant="order"
-                    value={st.status}
-                    className="text-[11px] tabular-nums"
-                    label={`${
-                      t.ordersPage.statuses[
-                        st.status as keyof typeof t.ordersPage.statuses
-                      ] ?? st.status
-                    }: ${formatNumber(st.count)}`}
-                  />
+                    href={buildPortalOrdersFilterLink('ADMIN', {
+                      status: st.status,
+                      source: source === 'all' ? undefined : source,
+                      branchId,
+                    })}
+                    className="rounded-full transition-opacity hover:opacity-85"
+                  >
+                    <StatusBadge
+                      variant="order"
+                      value={st.status}
+                      className="text-[11px] tabular-nums"
+                      label={`${
+                        t.ordersPage.statuses[
+                          st.status as keyof typeof t.ordersPage.statuses
+                        ] ?? st.status
+                      }: ${formatNumber(st.count)}`}
+                    />
+                  </Link>
                 ))}
               </div>
             )}

@@ -8,6 +8,7 @@ import {
 } from '@/utils/orderBreakdown';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { mapOrderStatusToTabGroup } from '@/utils/portalDeepLinks';
 import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -130,10 +131,37 @@ export default function OrdersManagementBoard({
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
   const searchParams = useSearchParams();
   const highlightParam = searchParams.get('highlight')?.trim() || '';
+  const tabQueryParam = searchParams.get('tab')?.trim() || '';
+  const statusQueryParam = searchParams.get('status')?.trim() || '';
+  const sourceQueryParam = searchParams.get('source')?.trim().toUpperCase() || '';
+  const initialTabFromUrl: OrderTabGroup = mapOrderStatusToTabGroup(
+    tabQueryParam || statusQueryParam
+  );
+  const initialSourceFromUrl: 'ALL' | OrderSource =
+    sourceQueryParam === 'RETAIL' ||
+    sourceQueryParam === 'POS' ||
+    sourceQueryParam === 'B2B'
+      ? (sourceQueryParam as OrderSource)
+      : 'ALL';
+  const filterUrlKey = `${initialTabFromUrl}|${initialSourceFromUrl}`;
   const selectedBranchId = globalBranchId === 'ALL' ? '' : globalBranchId;
   const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
-  const [selectedSource, setSelectedSource] = useState<'ALL' | OrderSource>('ALL');
-  const [activeTab, setActiveTab] = useState<OrderTabGroup>('ALL');
+  const [sourceDraft, setSourceDraft] = useState<{
+    base: string;
+    value: 'ALL' | OrderSource;
+  }>({ base: filterUrlKey, value: initialSourceFromUrl });
+  const selectedSource =
+    sourceDraft.base === filterUrlKey ? sourceDraft.value : initialSourceFromUrl;
+  const setSelectedSource = (val: 'ALL' | OrderSource) =>
+    setSourceDraft({ base: filterUrlKey, value: val });
+  const [tabDraft, setTabDraft] = useState<{
+    base: string;
+    value: OrderTabGroup;
+  }>({ base: filterUrlKey, value: initialTabFromUrl });
+  const activeTab =
+    tabDraft.base === filterUrlKey ? tabDraft.value : initialTabFromUrl;
+  const setActiveTab = (val: OrderTabGroup) =>
+    setTabDraft({ base: filterUrlKey, value: val });
   const [searchDraft, setSearchDraft] = useState({
     base: highlightParam,
     value: highlightParam,
