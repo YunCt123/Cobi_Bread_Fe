@@ -16,9 +16,10 @@ test('buildCsvContent emits UTF-8 BOM, CRLF rows, escaped cells, and raw numeric
 
   assert.equal(csv.startsWith('\uFEFF'), true);
   const lines = csv.slice(1).split('\r\n');
-  assert.equal(lines[0], '"Mã Đơn","Ghi chú","Tổng Tiền (VND)"');
-  assert.equal(lines[1], '"CB-001","Bánh ""mới"", cắt lát",185000');
-  assert.equal(lines[2], '"CB-002","Line 1\nLine 2",0');
+  assert.equal(lines[0], 'sep=;');
+  assert.equal(lines[1], '"Mã Đơn";"Ghi chú";"Tổng Tiền (VND)"');
+  assert.equal(lines[2], '"CB-001";"Bánh ""mới"", cắt lát";185000');
+  assert.equal(lines[3], '"CB-002";"Line 1\nLine 2";0');
 });
 
 test('buildReportCsvFilename includes sanitized prefix and ISO date', () => {

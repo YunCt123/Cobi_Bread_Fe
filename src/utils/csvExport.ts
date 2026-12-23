@@ -16,9 +16,9 @@ export function buildCsvContent(
   headers: readonly string[],
   rows: readonly (readonly CsvCellValue[])[]
 ): string {
-  const headerLine = headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(',');
-  const dataLines = rows.map((row) => row.map(formatCsvCell).join(','));
-  return `\uFEFF${[headerLine, ...dataLines].join('\r\n')}`;
+  const headerLine = headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(';');
+  const dataLines = rows.map((row) => row.map(formatCsvCell).join(';'));
+  return `\uFEFFsep=;\r\n${[headerLine, ...dataLines].join('\r\n')}`;
 }
 
 export function buildReportCsvFilename(prefix: string, dateLabel?: string): string {
