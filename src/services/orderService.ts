@@ -63,6 +63,7 @@ export const orderService = {
     source?: OrderSource;
     posOnly?: boolean;
     status?: OrderStatus;
+    includeArchived?: boolean;
     lang?: string;
   }): Promise<Order[]> => {
     const cleanParams = params
@@ -83,6 +84,7 @@ export const orderService = {
     source?: OrderSource;
     posOnly?: boolean;
     statusGroup?: string;
+    includeArchived?: boolean;
     search?: string;
     page: number;
     limit: number;
@@ -115,6 +117,24 @@ export const orderService = {
       branchId,
     });
     return data;
+  },
+  restore: async (id: string): Promise<Order> => {
+    const { data } = await api.post<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.RESTORE(id)
+    );
+    return unwrap(data);
+  },
+  recreate: async (id: string): Promise<Order> => {
+    const { data } = await api.post<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.RECREATE(id)
+    );
+    return unwrap(data);
+  },
+  archive: async (id: string): Promise<Order> => {
+    const { data } = await api.patch<Order | { data?: Order }>(
+      API_ENDPOINTS.ORDERS.ARCHIVE(id)
+    );
+    return unwrap(data);
   },
   getPackingSlip: async (id: string, lang?: string): Promise<OrderPackingSlip> => {
     const { data } = await api.get<OrderPackingSlip | { data?: OrderPackingSlip }>(

@@ -4,6 +4,11 @@ import type {
   AdminBranchPaymentConfigRow,
   BranchQrAvailability,
   ConfirmManualPaymentInput,
+  PayosAssignUnmatchedResponse,
+  PayosPaymentLinkResponse,
+  PayosStatusResponse,
+  PayosUnmatchedListResponse,
+  PayosUnmatchedStatus,
   PendingTransferOrder,
   SupportedBank,
   TrackedOrderPaymentInfo,
@@ -160,6 +165,60 @@ export const paymentService = {
     const { data } = await api.post<
       TrackedOrderPaymentInfo | { data?: TrackedOrderPaymentInfo }
     >(API_ENDPOINTS.PAYMENTS.CONFIRM_ORDER(orderId), payload || {});
+    return unwrap(data);
+  },
+
+  /**
+   * Public flag endpoint (Method A): BE returns { configured: boolean }.
+   * On any network/404/5xx error, fails safe to { configured: false } so VietQR fallback remains active.
+   */
+  getPayosStatus: async (): Promise<PayosStatusResponse> => {
+    try {
+      const { data } = await api.get<PayosStatusResponse | { data?: PayosStatusResponse }>(
+        API_ENDPOINTS.PAYMENTS.PAYOS_STATUS
+      );
+      const parsed = unwrap(data);
+      return {
+        configured: Boolean(parsed?.configured),
+        reason: parsed?.reason,
+      };
+    } catch {
+      return { configured: false, reason: 'status_unavailable' };
+    }
+  },
+
+  createPayosPaymentLink: async (orderId: string): Promise<PayosPaymentLinkResponse> => {
+    const { data } = await api.post<
+      PayosPaymentLinkResponse | { data?: PayosPaymentLinkResponse }
+    >(API_ENDPOINTS.PAYMENTS.PAYOS_CREATE_LINK, { orderId });
+    return unwrap(data);
+  },
+
+  listPayosUnmatched: async (params?: {
+    status?: PayosUnmatchedStatus;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PayosUnmatchedListResponse> => {
+    const cleanParams = params
+      ? Object.fromEntries(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+        )
+      : undefined;
+    const { data } = await api.get<PayosUnmatchedListResponse>(
+      API_ENDPOINTS.PAYMENTS.PAYOS_UNMATCHED,
+      { params: cleanParams && Object.keys(cleanParams).length > 0 ? cleanParams : undefined }
+    );
+    return data;
+  },
+
+  assignPayosUnmatched: async (
+    unmatchedId: string,
+    orderId: string
+  ): Promise<PayosAssignUnmatchedResponse> => {
+    const { data } = await api.post<
+      PayosAssignUnmatchedResponse | { data?: PayosAssignUnmatchedResponse }
+    >(API_ENDPOINTS.PAYMENTS.PAYOS_UNMATCHED_ASSIGN(unmatchedId), { orderId });
     return unwrap(data);
   },
 };

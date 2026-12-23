@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 import { BankTransferVnpayPanel } from '@/components/storefront/BankTransferVnpayPanel';
 import { VietQrPaymentPanel } from '@/components/storefront/VietQrPaymentPanel';
+import { PayosPaymentPanel } from '@/components/storefront/PayosPaymentPanel';
+import { usePayosAvailability } from '@/hooks/usePayosAvailability';
 import { useCartStore } from '@/stores/cart.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useBranchStore } from '@/stores/branch.store';
@@ -135,6 +137,9 @@ export default function CheckoutPage() {
     orderQuote && orderQuote.subtotal !== clientSubtotal
   );
 
+  // Live payOS active status flag from BE (fails safe to false -> keeps VietQR fallback)
+  const { payosActive } = usePayosAvailability();
+
   // Live VietQR payment availability for selected branch (never exposes sensitive bank account)
   const { data: branchQrAvailability } = useQuery({
     queryKey: ['branch-qr-availability', activeBranch?.id],
@@ -144,8 +149,17 @@ export default function CheckoutPage() {
   });
 
   const isVietQrEnabledForBranch = Boolean(branchQrAvailability?.vietQrEnabled);
+  const showManualVietQr = !payosActive && isVietQrEnabledForBranch;
   const effectivePaymentMethod: ActivePaymentMethod =
-    paymentMethod === 'VIETQR' && !isVietQrEnabledForBranch ? 'COD' : paymentMethod;
+    paymentMethod === 'PAYOS' && !payosActive
+      ? showManualVietQr
+        ? 'VIETQR'
+        : 'COD'
+      : paymentMethod === 'VIETQR' && !showManualVietQr
+      ? payosActive
+        ? 'PAYOS'
+        : 'COD'
+      : paymentMethod;
 
   // Live stock availability snapshot for selected branch (reads availabilityMap[productId] + items fallback)
   const {
@@ -525,6 +539,10 @@ export default function CheckoutPage() {
             <BankTransferVnpayPanel order={createdOrder} />
           )}
 
+          {createdOrder.paymentMethod === 'PAYOS' && (
+            <PayosPaymentPanel order={createdOrder} />
+          )}
+
           {createdOrder.paymentMethod === 'VIETQR' && (
             <VietQrPaymentPanel order={createdOrder} />
           )}
@@ -599,7 +617,7 @@ export default function CheckoutPage() {
     },
   ];
 
-  // Payment Methods: COD, VNPAY/BANK_TRANSFER, and dynamic Branch VietQR (shown only when branch enabled)
+  // Payment Methods: COD, VNPAY/BANK_TRANSFER, plus payOS (when active) OR manual VietQR fallback (when payOS inactive)
   const paymentOptions: {
     id: ActivePaymentMethod;
     title: string;
@@ -612,7 +630,16 @@ export default function CheckoutPage() {
       desc: t.checkoutFlow.codDesc,
       icon: <Wallet className="w-4 h-4" />,
     },
-    ...(isVietQrEnabledForBranch
+    ...(payosActive
+      ? [
+          {
+            id: 'PAYOS' as const,
+            title: t.payos.optionTitle,
+            desc: t.payos.optionDesc,
+            icon: <QrCode className="w-4 h-4" />,
+          },
+        ]
+      : showManualVietQr
       ? [
           {
             id: 'VIETQR' as const,
@@ -1027,7 +1054,20 @@ export default function CheckoutPage() {
                   })}
                 </div>
 
-                {/* VietQR Dynamic Preparation Notice */}
+                {/* payOS Auto Transfer Preparation Notice */}
+                {effectivePaymentMethod === 'PAYOS' && (
+                  <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-1.5 text-xs text-[#231812]">
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <QrCode className="w-4 h-4 text-[#F37021]" />
+                      <span>{t.payos.optionTitle}</span>
+                    </p>
+                    <p className="text-[11px] text-stone-700 leading-relaxed">
+                      {t.payos.prepNotice}
+                    </p>
+                  </div>
+                )}
+
+                {/* VietQR Dynamic Preparation Notice (manual fallback when payOS inactive) */}
                 {effectivePaymentMethod === 'VIETQR' && (
                   <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-1.5 text-xs text-[#231812]">
                     <p className="font-bold flex items-center gap-1.5">

@@ -69,7 +69,7 @@ export function ManagerRevenueAreaChart({
           }
         />
         <Area
-          type="linear"
+          type="monotone"
           dataKey="revenue"
           name={locale === 'en' ? 'Revenue' : 'Doanh thu'}
           stroke={DASHBOARD_CHART_COLORS.primary}

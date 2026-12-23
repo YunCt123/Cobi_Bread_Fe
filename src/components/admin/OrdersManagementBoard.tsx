@@ -7,7 +7,7 @@ import {
   getOrderMoneyBreakdown,
 } from '@/utils/orderBreakdown';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { mapOrderStatusToTabGroup } from '@/utils/portalDeepLinks';
 import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
+import { usePayosAvailability } from '@/hooks/usePayosAvailability';
 import { SEARCH_DEBOUNCE_MS, useDebounce } from '@/hooks/useDebounce';
 import {
   ClipboardList,
@@ -39,6 +40,9 @@ import {
   Mail,
   Briefcase,
   ShoppingBag,
+  RotateCcw,
+  CopyPlus,
+  Archive,
 } from 'lucide-react';
 import { branchesApi, inventoryApi, ordersApi, staffApi, usersApi } from '@/services';
 import { useAuthStore } from '@/stores/auth.store';
@@ -64,6 +68,12 @@ import {
   resolveOrderStaffName,
 } from '@/utils/posPermissions';
 import {
+  getCancelledOrderActionsAvailability,
+  getCancelledOrderErrorMessage,
+  isOrderArchived,
+} from '@/utils/cancelledOrderActions';
+import {
+  ARCHIVED_ORDER_BADGE_STYLE,
   ORDER_SOURCE_BADGE_STYLES,
   ORDER_STATUS_STYLES,
 } from '@/constants/status';
@@ -103,7 +113,14 @@ interface OrdersManagementBoardProps {
   branchName?: string | null;
 }
 
-type OrderTabGroup = 'ALL' | 'PENDING_GROUP' | 'PREPARING_GROUP' | 'SHIPPING_GROUP' | 'COMPLETED_GROUP' | 'CANCELLED_GROUP';
+type OrderTabGroup =
+  | 'ALL'
+  | 'PENDING_GROUP'
+  | 'PREPARING_GROUP'
+  | 'SHIPPING_GROUP'
+  | 'COMPLETED_GROUP'
+  | 'CANCELLED_GROUP'
+  | 'ARCHIVED_GROUP';
 
 const STATUS_STYLE: Record<OrderStatus, string> = ORDER_STATUS_STYLES;
 
@@ -119,9 +136,11 @@ export default function OrdersManagementBoard({
   mode,
   branchName,
 }: OrdersManagementBoardProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const { t, locale } = useTranslation();
+  const { payosActive } = usePayosAvailability();
 
   const isStaffRole = mode === 'STAFF' || user?.role === 'STAFF';
   const isManagerRole =
@@ -179,6 +198,9 @@ export default function OrdersManagementBoard({
 
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [cancellingPosOrder, setCancellingPosOrder] = useState<Order | null>(null);
+  const [restoringOrder, setRestoringOrder] = useState<Order | null>(null);
+  const [recreatingOrder, setRecreatingOrder] = useState<Order | null>(null);
+  const [archivingOrder, setArchivingOrder] = useState<Order | null>(null);
   const [confirmingPaymentOrder, setConfirmingPaymentOrder] = useState<Order | null>(null);
   const [rawSelectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [dismissedHighlight, setDismissedHighlight] = useState<string>('');
@@ -246,7 +268,13 @@ export default function OrdersManagementBoard({
         branchId: effectiveQueryBranchId,
         staffId: effectiveStaffId,
         source: effectiveSource,
-        statusGroup: activeTab === 'ALL' ? undefined : activeTab,
+        statusGroup:
+          activeTab === 'ALL'
+            ? undefined
+            : activeTab === 'ARCHIVED_GROUP'
+            ? 'CANCELLED_GROUP'
+            : activeTab,
+        includeArchived: activeTab === 'ARCHIVED_GROUP' ? true : undefined,
         search: debouncedSearch || undefined,
         page,
         limit: pageSize,
@@ -283,6 +311,9 @@ export default function OrdersManagementBoard({
       list = rawOrders.filter(
         (o) => !o.branchId || o.branchId === managerBranchId || o.branch?.id === managerBranchId
       );
+    }
+    if (activeTab === 'ARCHIVED_GROUP') {
+      return list.filter((o) => o.status === 'CANCELLED' && isOrderArchived(o));
     }
     // Hide cancelled orders from default main list unless explicitly viewing Cancelled tab or searching
     if (activeTab === 'ALL' && !debouncedSearch && !highlightParam) {
@@ -460,10 +491,106 @@ export default function OrdersManagementBoard({
     },
   });
 
+  const invalidateAfterCancelledOrderMutation = () => {
+    queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
+    queryClient.invalidateQueries({ queryKey: ['portal-shell-orders'] });
+    queryClient.invalidateQueries({ queryKey: ['inventory-batches'] });
+    queryClient.invalidateQueries({ queryKey: ['order-drawer-branch-stock'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-overview-analytics'] });
+    queryClient.invalidateQueries({ queryKey: ['branch-overview-analytics'] });
+  };
+
+  const restoreOrderMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.restore(orderId),
+    onMutate: (orderId) => setUpdatingOrderId(orderId),
+    onSuccess: (restored) => {
+      invalidateAfterCancelledOrderMutation();
+      setRestoringOrder(null);
+      setSelectedOrder((curr) => (curr?.id === restored.id ? null : curr));
+      toast.success(
+        `${t.cancelledOrders.restoreSuccessToast} (${restored.orderCode})`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getCancelledOrderErrorMessage(
+          err,
+          t.cancelledOrders.restoreErrorFallback,
+          'restore'
+        )
+      );
+    },
+    onSettled: () => setUpdatingOrderId(null),
+  });
+
+  const recreateOrderMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.recreate(orderId),
+    onMutate: (orderId) => setUpdatingOrderId(orderId),
+    onSuccess: (created) => {
+      invalidateAfterCancelledOrderMutation();
+      setRecreatingOrder(null);
+      setActiveTab('PENDING_GROUP');
+      setPage(1);
+      setDismissedHighlight('');
+      setSelectedOrder(created);
+      const basePath =
+        mode === 'ADMIN'
+          ? '/admin/orders'
+          : mode === 'STAFF'
+          ? '/staff/orders'
+          : '/manager/orders';
+      router.replace(
+        `${basePath}?tab=PENDING_GROUP&highlight=${encodeURIComponent(created.orderCode)}`,
+        { scroll: false }
+      );
+      toast.success(
+        `${t.cancelledOrders.recreateSuccessPrefix} ${created.orderCode}`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getCancelledOrderErrorMessage(
+          err,
+          t.cancelledOrders.recreateErrorFallback,
+          'recreate'
+        )
+      );
+    },
+    onSettled: () => setUpdatingOrderId(null),
+  });
+
+  const archiveOrderMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.archive(orderId),
+    onMutate: (orderId) => setUpdatingOrderId(orderId),
+    onSuccess: (archived) => {
+      invalidateAfterCancelledOrderMutation();
+      setArchivingOrder(null);
+      if (activeTab !== 'ARCHIVED_GROUP') {
+        setSelectedOrder((curr) => (curr?.id === archived.id ? null : curr));
+      }
+      toast.success(
+        `${t.cancelledOrders.archiveSuccessToast} (${archived.orderCode})`
+      );
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getCancelledOrderErrorMessage(
+          err,
+          t.cancelledOrders.archiveErrorFallback,
+          'archive'
+        )
+      );
+    },
+    onSettled: () => setUpdatingOrderId(null),
+  });
+
   useTrackGlobalLoading(
     updateStatusMutation.isPending ||
       assignBranchMutation.isPending ||
-      cancelPosMutation.isPending
+      cancelPosMutation.isPending ||
+      restoreOrderMutation.isPending ||
+      recreateOrderMutation.isPending ||
+      archiveOrderMutation.isPending
   );
 
   const rawAllCount = ordersMeta?.statusCounts?.ALL ?? orders.length;
@@ -755,11 +882,20 @@ export default function OrdersManagementBoard({
       header: locale === 'en' ? 'Status' : 'Trạng Thái',
       className: 'whitespace-nowrap',
       render: (order) => (
-        <span
-          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border ${STATUS_STYLE[order.status]}`}
-        >
-          {t.ordersPage.statuses[order.status]}
-        </span>
+        <div className="inline-flex items-center gap-1.5 flex-wrap">
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${STATUS_STYLE[order.status]}`}
+          >
+            {t.ordersPage.statuses[order.status]}
+          </span>
+          {isOrderArchived(order) && (
+            <span
+              className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${ARCHIVED_ORDER_BADGE_STYLE}`}
+            >
+              {t.cancelledOrders.archivedBadge}
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -774,11 +910,13 @@ export default function OrdersManagementBoard({
         const canCancelPos =
           canModify && isPosOrder(order) && order.status === 'DELIVERED';
         const canConfirmTransfer =
+          !payosActive &&
           canRoleConfirmManualPayment(user?.role) &&
           (order.paymentMethod === 'VIETQR' ||
             order.paymentMethod === 'BANK_TRANSFER') &&
           order.paymentStatus === 'UNPAID' &&
           order.status !== 'CANCELLED';
+        const cancelledActions = getCancelledOrderActionsAvailability(order, user);
         const isUpdating = updatingOrderId === order.id;
         return (
           <div className="inline-flex items-center justify-end gap-1.5">
@@ -795,6 +933,33 @@ export default function OrdersManagementBoard({
                 tone="success"
                 disabled={isUpdating}
                 onClick={() => setConfirmingPaymentOrder(order)}
+              />
+            )}
+            {cancelledActions.canRestore && (
+              <IconActionButton
+                icon={<RotateCcw className="w-3.5 h-3.5" />}
+                label={t.cancelledOrders.restoreLabel}
+                tone="success"
+                disabled={isUpdating}
+                onClick={() => setRestoringOrder(order)}
+              />
+            )}
+            {cancelledActions.canRecreate && (
+              <IconActionButton
+                icon={<CopyPlus className="w-3.5 h-3.5" />}
+                label={t.cancelledOrders.recreateLabel}
+                tone="primary"
+                disabled={isUpdating}
+                onClick={() => setRecreatingOrder(order)}
+              />
+            )}
+            {cancelledActions.canArchive && (
+              <IconActionButton
+                icon={<Archive className="w-3.5 h-3.5" />}
+                label={t.cancelledOrders.archiveLabel}
+                tone="neutral"
+                disabled={isUpdating}
+                onClick={() => setArchivingOrder(order)}
               />
             )}
             {nextActions.map((act) => (
@@ -1016,6 +1181,10 @@ export default function OrdersManagementBoard({
                   label: locale === 'en' ? 'Cancelled' : 'Đã hủy',
                   count: tabCounts.CANCELLED_GROUP,
                 },
+                {
+                  id: 'ARCHIVED_GROUP',
+                  label: t.cancelledOrders.tabArchived,
+                },
               ]}
             />
 
@@ -1143,6 +1312,13 @@ export default function OrdersManagementBoard({
                       {selectedOrder.orderCode}
                     </h3>
                     {renderOrderSourceBadge(selectedOrder)}
+                    {isOrderArchived(selectedOrder) && (
+                      <span
+                        className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${ARCHIVED_ORDER_BADGE_STYLE}`}
+                      >
+                        {t.cancelledOrders.archivedBadge}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-stone-500">
                     {formatDateTime(selectedOrder.createdAt, locale)}
@@ -1505,7 +1681,52 @@ export default function OrdersManagementBoard({
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {canRoleConfirmManualPayment(user?.role) &&
+                {(() => {
+                  const drawerCancelledActions = getCancelledOrderActionsAvailability(
+                    selectedOrder,
+                    user
+                  );
+                  const isBusy = updatingOrderId === selectedOrder.id;
+                  return (
+                    <>
+                      {drawerCancelledActions.canRestore && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setRestoringOrder(selectedOrder)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.cancelledOrders.restoreLabel}</span>
+                        </button>
+                      )}
+                      {drawerCancelledActions.canRecreate && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setRecreatingOrder(selectedOrder)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white disabled:opacity-50"
+                        >
+                          <CopyPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.cancelledOrders.recreateLabel}</span>
+                        </button>
+                      )}
+                      {drawerCancelledActions.canArchive && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setArchivingOrder(selectedOrder)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 disabled:opacity-50"
+                        >
+                          <Archive className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.cancelledOrders.archiveLabel}</span>
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+                {!payosActive &&
+                  canRoleConfirmManualPayment(user?.role) &&
                   (selectedOrder.paymentMethod === 'VIETQR' ||
                     selectedOrder.paymentMethod === 'BANK_TRANSFER') &&
                   selectedOrder.paymentStatus === 'UNPAID' &&
@@ -1582,6 +1803,63 @@ export default function OrdersManagementBoard({
       <ConfirmManualPaymentModal
         order={confirmingPaymentOrder}
         onClose={() => setConfirmingPaymentOrder(null)}
+      />
+
+      {/* Restore Cancelled Order AlertDialog */}
+      <PortalAlertDialog
+        open={Boolean(restoringOrder)}
+        title={t.cancelledOrders.restoreConfirmTitle}
+        subtitle={restoringOrder?.orderCode}
+        description={t.cancelledOrders.restoreConfirmDesc}
+        confirmLabel={t.cancelledOrders.restoreLabel}
+        variant="primary"
+        isPending={restoreOrderMutation.isPending}
+        onCancel={() => {
+          if (!restoreOrderMutation.isPending) setRestoringOrder(null);
+        }}
+        onConfirm={() => {
+          if (restoringOrder && !restoreOrderMutation.isPending) {
+            restoreOrderMutation.mutate(restoringOrder.id);
+          }
+        }}
+      />
+
+      {/* Recreate Order AlertDialog */}
+      <PortalAlertDialog
+        open={Boolean(recreatingOrder)}
+        title={t.cancelledOrders.recreateConfirmTitle}
+        subtitle={recreatingOrder?.orderCode}
+        description={t.cancelledOrders.recreateConfirmDesc}
+        confirmLabel={t.cancelledOrders.recreateLabel}
+        variant="primary"
+        isPending={recreateOrderMutation.isPending}
+        onCancel={() => {
+          if (!recreateOrderMutation.isPending) setRecreatingOrder(null);
+        }}
+        onConfirm={() => {
+          if (recreatingOrder && !recreateOrderMutation.isPending) {
+            recreateOrderMutation.mutate(recreatingOrder.id);
+          }
+        }}
+      />
+
+      {/* Archive Cancelled Order AlertDialog */}
+      <PortalAlertDialog
+        open={Boolean(archivingOrder)}
+        title={t.cancelledOrders.archiveConfirmTitle}
+        subtitle={archivingOrder?.orderCode}
+        description={t.cancelledOrders.archiveConfirmDesc}
+        confirmLabel={t.cancelledOrders.archiveLabel}
+        variant="warning"
+        isPending={archiveOrderMutation.isPending}
+        onCancel={() => {
+          if (!archiveOrderMutation.isPending) setArchivingOrder(null);
+        }}
+        onConfirm={() => {
+          if (archivingOrder && !archiveOrderMutation.isPending) {
+            archiveOrderMutation.mutate(archivingOrder.id);
+          }
+        }}
       />
 
       {/* Isolated Printable Bakery Packing Slip (@media print only) */}

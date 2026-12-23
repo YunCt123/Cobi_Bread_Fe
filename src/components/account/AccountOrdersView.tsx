@@ -43,6 +43,7 @@ import { PortalModal } from '@/components/common/PortalModal';
 import { EmptyState } from '@/components/common/EmptyState';
 import { OrderListSkeleton } from '@/components/common/Skeletons';
 import { VietQrPaymentPanel } from '@/components/storefront/VietQrPaymentPanel';
+import { PayosPaymentPanel } from '@/components/storefront/PayosPaymentPanel';
 import { OrderTrackingStepper } from './OrderTrackingStepper';
 import {
   useTranslation,
@@ -418,8 +419,8 @@ export function AccountOrdersView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
-                    {/* VietQR Open QR Modal button for unpaid VIETQR orders */}
-                    {order.paymentMethod === 'VIETQR' &&
+                    {/* payOS / VietQR Open QR Modal button for unpaid orders */}
+                    {(order.paymentMethod === 'PAYOS' || order.paymentMethod === 'VIETQR') &&
                       order.paymentStatus !== 'PAID' &&
                       order.status !== 'CANCELLED' && (
                         <button
@@ -496,18 +497,28 @@ export function AccountOrdersView() {
         onCancel={() => setConfirmCancelId(null)}
       />
 
-      {/* VietQR Modal for continuing payment from My Orders */}
+      {/* payOS / VietQR Modal for continuing payment from My Orders */}
       <PortalModal
         open={Boolean(vietQrModalOrder)}
         onOpenChange={(open) => {
           if (!open) setVietQrModalOrder(null);
         }}
-        title={t.vietQr.panelTitle}
+        title={
+          vietQrModalOrder?.paymentMethod === 'PAYOS'
+            ? t.payos.panelTitle
+            : t.vietQr.panelTitle
+        }
         description={vietQrModalOrder?.orderCode}
         icon={<QrCode className="w-4 h-4" />}
         maxWidth="lg"
       >
-        {vietQrModalOrder ? <VietQrPaymentPanel order={vietQrModalOrder} /> : null}
+        {vietQrModalOrder ? (
+          vietQrModalOrder.paymentMethod === 'PAYOS' ? (
+            <PayosPaymentPanel order={vietQrModalOrder} />
+          ) : (
+            <VietQrPaymentPanel order={vietQrModalOrder} />
+          )
+        ) : null}
       </PortalModal>
     </div>
   );

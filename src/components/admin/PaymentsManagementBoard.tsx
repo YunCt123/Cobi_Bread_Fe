@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
+import { usePayosAvailability } from '@/hooks/usePayosAvailability';
 import {
   Building2,
   CheckCircle2,
@@ -37,6 +38,10 @@ const ConfirmManualPaymentModal = dynamic(
   () => import('./ConfirmManualPaymentModal').then((m) => m.ConfirmManualPaymentModal),
   { ssr: false }
 );
+const PayosUnmatchedPanel = dynamic(
+  () => import('./PayosUnmatchedPanel').then((m) => m.PayosUnmatchedPanel),
+  { ssr: false }
+);
 import { formatCurrencyVND, formatDateTime } from '@/utils/format';
 import { getApiErrorMessage } from '@/utils/error';
 import { maskBankAccountNumber } from '@/utils/vietQr';
@@ -56,10 +61,17 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const { payosActive } = usePayosAvailability();
 
-  const [activeTab, setActiveTab] = useState<'CONFIGS' | 'PENDING'>(
-    mode === 'ADMIN' ? 'CONFIGS' : 'PENDING'
+  const [rawActiveTab, setActiveTab] = useState<'UNMATCHED' | 'CONFIGS' | 'PENDING'>(
+    mode === 'ADMIN' ? 'UNMATCHED' : 'PENDING'
   );
+  const activeTab: 'UNMATCHED' | 'CONFIGS' | 'PENDING' =
+    payosActive && rawActiveTab === 'PENDING'
+      ? mode === 'ADMIN'
+        ? 'UNMATCHED'
+        : 'PENDING'
+      : rawActiveTab;
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
   const branchFilter = mode === 'ADMIN' ? globalBranchId : 'ALL';
   const [editingBranchRow, setEditingBranchRow] =
@@ -101,6 +113,7 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
         branchId: mode === 'ADMIN' && branchFilter !== 'ALL' ? branchFilter : undefined,
         autoSweepExpired: true,
       }),
+    enabled: !payosActive,
     refetchInterval: 15_000,
   });
 
@@ -361,7 +374,35 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
   }, [mode, branchFilter, branchConfigs]);
 
   const isRefreshing =
-    activeTab === 'CONFIGS' ? fetchingConfigs : fetchingPending;
+    activeTab === 'CONFIGS'
+      ? fetchingConfigs
+      : activeTab === 'PENDING'
+      ? fetchingPending
+      : false;
+
+  if (mode === 'MANAGER' && payosActive) {
+    return (
+      <AdminListShell
+        header={
+          <PortalPageHeader
+            compact
+            badge={t.vietQr.adminBadge}
+            title={t.payos.managerDisabledTitle}
+            description={t.payos.managerDisabledDesc}
+            icon={<QrCode className="w-6 h-6" />}
+          />
+        }
+      >
+        <div className="bg-white rounded-2xl border border-black/5 p-8 shadow-2xs">
+          <EmptyState
+            icon={<CheckCircle2 className="w-8 h-8 text-emerald-600" aria-hidden="true" />}
+            title={t.payos.managerDisabledTitle}
+            description={t.payos.managerDisabledDesc}
+          />
+        </div>
+      </AdminListShell>
+    );
+  }
 
   return (
     <AdminListShell
@@ -377,30 +418,36 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
           description={t.vietQr.adminDesc}
           icon={<QrCode className="w-6 h-6" />}
           rightSlot={
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={() =>
-                activeTab === 'CONFIGS' ? refetchConfigs() : refetchPending()
-              }
-              className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-[#231812] hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
-              />
-              <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
-            </button>
+            activeTab !== 'UNMATCHED' ? (
+              <button
+                type="button"
+                disabled={isRefreshing}
+                onClick={() =>
+                  activeTab === 'CONFIGS' ? refetchConfigs() : refetchPending()
+                }
+                className="h-10 px-3.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-[#231812] hover:border-[#F37021] hover:text-[#F37021] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                />
+                <span>{locale === 'en' ? 'Refresh' : 'Làm mới'}</span>
+              </button>
+            ) : undefined
           }
         />
       }
       toolbar={
         <div className="bg-white rounded-2xl border border-black/5 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-          <FilterPills<'CONFIGS' | 'PENDING'>
+          <FilterPills<'UNMATCHED' | 'CONFIGS' | 'PENDING'>
             value={activeTab}
             onChange={setActiveTab}
             items={[
               ...(mode === 'ADMIN'
                 ? [
+                    {
+                      id: 'UNMATCHED' as const,
+                      label: t.payos.tabUnmatched,
+                    },
                     {
                       id: 'CONFIGS' as const,
                       label: t.vietQr.tabBranchConfigs,
@@ -408,17 +455,23 @@ export function PaymentsManagementBoard({ mode }: PaymentsManagementBoardProps) 
                     },
                   ]
                 : []),
-              {
-                id: 'PENDING' as const,
-                label: t.vietQr.tabPendingTransfers,
-                count: pendingTransfers.length,
-              },
+              ...(!payosActive
+                ? [
+                    {
+                      id: 'PENDING' as const,
+                      label: t.vietQr.tabPendingTransfers,
+                      count: pendingTransfers.length,
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>
       }
     >
-      {mode === 'ADMIN' && activeTab === 'CONFIGS' ? (
+      {mode === 'ADMIN' && activeTab === 'UNMATCHED' ? (
+        <PayosUnmatchedPanel />
+      ) : mode === 'ADMIN' && activeTab === 'CONFIGS' ? (
         <PortalDataTable
           fillHeight
           stickyHeader

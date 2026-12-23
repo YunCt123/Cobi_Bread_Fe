@@ -125,7 +125,7 @@ export function AdminRevenueAreaChart({
           <>
             {/* Unstacked linear series so b2b=0 always renders flat on y=0 and zero overshoot peaks appear */}
             <Area
-              type="linear"
+              type="monotone"
               dataKey="retailRevenue"
               name={sourceLabels.retail}
               stroke={REVENUE_CHANNEL_COLORS.retail}
@@ -134,7 +134,7 @@ export function AdminRevenueAreaChart({
               fill="url(#cobiRetailGrad)"
             />
             <Area
-              type="linear"
+              type="monotone"
               dataKey="posRevenue"
               name={sourceLabels.pos}
               stroke={REVENUE_CHANNEL_COLORS.pos}
@@ -143,7 +143,7 @@ export function AdminRevenueAreaChart({
               fill="url(#cobiPosGrad)"
             />
             <Area
-              type="linear"
+              type="monotone"
               dataKey="b2bRevenue"
               name={sourceLabels.b2b}
               stroke={REVENUE_CHANNEL_COLORS.b2b}
@@ -154,7 +154,7 @@ export function AdminRevenueAreaChart({
           </>
         ) : (
           <Area
-            type="linear"
+            type="monotone"
             dataKey="revenue"
             name={
               source === 'all'
@@ -316,7 +316,7 @@ export function AdminTrafficLineChart({
         <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
         <Line
           yAxisId="left"
-          type="linear"
+          type="monotone"
           dataKey="visitors"
           name={locale === 'en' ? 'Visitors' : 'Lượt truy cập'}
           stroke={DASHBOARD_CHART_COLORS.violet}
@@ -326,7 +326,7 @@ export function AdminTrafficLineChart({
         />
         <Line
           yAxisId="right"
-          type="linear"
+          type="monotone"
           dataKey="orders"
           name={locale === 'en' ? 'Orders' : 'Đơn hàng'}
           stroke={DASHBOARD_CHART_COLORS.primary}

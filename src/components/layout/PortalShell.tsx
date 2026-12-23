@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { REALTIME_EVENTS } from '@/lib/socket';
 import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 import { useTrackGlobalLoading } from '@/hooks/useGlobalLoading';
+import { usePayosAvailability } from '@/hooks/usePayosAvailability';
 import {
   buildPortalBatchLink,
   buildPortalOrderLink,
@@ -125,6 +126,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
   const globalBranchId = useAdminScopeStore((s) => s.selectedBranchId);
   const setGlobalBranchId = useAdminScopeStore((s) => s.setSelectedBranchId);
   const { t, locale, setLocale } = useTranslation();
+  const { payosActive } = usePayosAvailability();
   const isGlobalAdminPage = roleMode === 'ADMIN' && isAdminGlobalRoute(pathname);
 
   const mounted = useMounted();
@@ -497,11 +499,15 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
             badgeCount: pendingOrdersCount,
             badgeTone: 'orange',
           },
-          {
-            label: t.vietQr.navManagerPayments,
-            href: '/manager/payments',
-            icon: <QrCode className="w-4 h-4 shrink-0" />,
-          },
+          ...(!payosActive
+            ? [
+                {
+                  label: t.vietQr.navManagerPayments,
+                  href: '/manager/payments',
+                  icon: <QrCode className="w-4 h-4 shrink-0" />,
+                },
+              ]
+            : []),
           {
             label: locale === 'en' ? 'FEFO Batch Stock' : 'Kho Lô Hàng FEFO',
             href: '/manager/inventory',
@@ -537,7 +543,7 @@ function PortalShellInner({ roleMode, children }: PortalShellProps) {
         ],
       },
     ];
-  }, [roleMode, locale, t, pendingOrdersCount, expiringSoonBatchesCount]);
+  }, [roleMode, locale, t, pendingOrdersCount, expiringSoonBatchesCount, payosActive]);
 
   // Dynamic Breadcrumb calculation
   const breadcrumbs = useMemo(() => {

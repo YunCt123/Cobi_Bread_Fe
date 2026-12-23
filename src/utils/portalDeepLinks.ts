@@ -44,7 +44,8 @@ export type OrderTabGroupParam =
   | 'PREPARING_GROUP'
   | 'SHIPPING_GROUP'
   | 'COMPLETED_GROUP'
-  | 'CANCELLED_GROUP';
+  | 'CANCELLED_GROUP'
+  | 'ARCHIVED_GROUP';
 
 export type InventoryTabParam =
   | 'ALL'
@@ -62,6 +63,7 @@ const VALID_ORDER_TABS = new Set<OrderTabGroupParam>([
   'SHIPPING_GROUP',
   'COMPLETED_GROUP',
   'CANCELLED_GROUP',
+  'ARCHIVED_GROUP',
 ]);
 
 const VALID_INVENTORY_TABS = new Set<InventoryTabParam>([

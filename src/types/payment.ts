@@ -132,3 +132,89 @@ export type PendingTransferOrder = Order & {
   paymentExpiresAt?: string | null;
   isExpired?: boolean;
 };
+
+export interface PayosStatusResponse {
+  configured: boolean;
+  reason?: string;
+}
+
+export interface PayosPaymentLinkResponse {
+  orderId: string;
+  orderCode: number;
+  amount: number;
+  checkoutUrl: string | null;
+  qrCode: string | null;
+  accountNumber: string | null;
+  accountName: string | null;
+  description: string;
+  expiresAt: string | null;
+}
+
+export type PayosUnmatchedStatus = 'UNMATCHED' | 'ASSIGNED' | 'IGNORED';
+
+export interface PayosUnmatchedPayment {
+  id: string;
+  reference: string;
+  paymentLinkId?: string | null;
+  orderCode?: number | null;
+  amount: number;
+  currency?: string | null;
+  description?: string | null;
+  accountNumber?: string | null;
+  transactionDateTime?: string | null;
+  reason: string;
+  status: PayosUnmatchedStatus;
+  assignedOrderId?: string | null;
+  assignedOrder?: {
+    id: string;
+    orderCode: string;
+    status: OrderStatus;
+    paymentStatus: PaymentStatus;
+    totalAmount: number;
+  } | null;
+  resolvedById?: string | null;
+  resolvedBy?: {
+    id: string;
+    fullName?: string;
+    email?: string;
+  } | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
+export interface PayosUnmatchedMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  statusCounts: {
+    ALL: number;
+    UNMATCHED: number;
+    ASSIGNED: number;
+    IGNORED: number;
+  };
+}
+
+export interface PayosUnmatchedListResponse {
+  data: PayosUnmatchedPayment[];
+  meta: PayosUnmatchedMeta;
+}
+
+export interface PayosAssignUnmatchedResponse {
+  unmatched: PayosUnmatchedPayment;
+  order: {
+    orderId: string;
+    orderCode: string;
+    status: OrderStatus;
+    paymentStatus: PaymentStatus;
+    paymentReference?: string | null;
+    transitioned: boolean;
+    alreadyPaid: boolean;
+  };
+}
+
+export interface PaymentStatusEventPayload {
+  orderId: string;
+  status: 'PAID' | 'UNPAID' | 'EXPIRED' | 'CANCELLED';
+  paymentMethod: PaymentMethod;
+}
