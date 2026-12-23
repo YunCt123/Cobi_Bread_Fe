@@ -28,6 +28,11 @@ import {
 } from '@/components/common';
 import { paginateItems } from '@/utils/pagination';
 import {
+  buildReportCsvFilename,
+  downloadCsvFile,
+  type CsvCellValue,
+} from '@/utils/csvExport';
+import {
   Select,
   SelectTrigger,
   SelectValue,
@@ -216,25 +221,6 @@ export function ManagerReportsView() {
     };
   }, [filteredOrders, analytics]);
 
-  const downloadCsv = (filename: string, headers: string[], rows: string[][]) => {
-    const escapeCell = (val: string) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-    const csvContent =
-      '\uFEFF' +
-      [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join(
-        '\r\n'
-      );
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   const handleExportOrdersCsv = () => {
     const headers =
       locale === 'en'
@@ -265,7 +251,7 @@ export function ManagerReportsView() {
             'Tổng Tiền (VND)',
           ];
 
-    const rows = filteredOrders.map((o) => [
+    const rows: CsvCellValue[][] = filteredOrders.map((o) => [
       o.orderCode,
       formatDateTime(o.createdAt, 'vi'),
       o.branch ? getLocalizedBranchName(o.branch, locale) : user?.branch?.name || 'Cobi Bread',
@@ -283,11 +269,11 @@ export function ManagerReportsView() {
             }${i.batch ? ` [${i.batch.batchCode}]` : ''}`
         )
         .join('; '),
-      String(o.totalAmount),
+      Number(o.totalAmount ?? 0),
     ]);
 
-    downloadCsv(
-      `cobi-bread-orders-${days}d-${new Date().toISOString().slice(0, 10)}.csv`,
+    downloadCsvFile(
+      buildReportCsvFilename(`cobi-bread-orders-${days}d`),
       headers,
       rows
     );
@@ -305,15 +291,15 @@ export function ManagerReportsView() {
         ? ['Date', 'Display Date', 'Orders Count', 'Revenue (VND)']
         : ['Ngày ISO', 'Ngày Hiển Thị', 'Số Đơn Hàng', 'Doanh Thu (VND)'];
 
-    const rows = series.map((d) => [
+    const rows: CsvCellValue[][] = series.map((d) => [
       d.date,
       d.label,
-      String(d.orders),
-      String(d.revenue),
+      Number(d.orders ?? 0),
+      Number(d.revenue ?? 0),
     ]);
 
-    downloadCsv(
-      `cobi-bread-daily-revenue-${days}d-${new Date().toISOString().slice(0, 10)}.csv`,
+    downloadCsvFile(
+      buildReportCsvFilename(`cobi-bread-daily-revenue-${days}d`),
       headers,
       rows
     );
