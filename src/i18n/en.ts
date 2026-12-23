@@ -1082,6 +1082,7 @@ export const en: Translations = {
     posLowStock: 'Low:',
     posOutOfStock: 'Out of stock',
     posCartTitle: 'Counter Cart',
+    posOpenCartBtn: 'View cart & checkout',
     posCartEmpty: 'No items selected yet. Tap any in-stock bakery item on the left to add it.',
     posCustomerName: 'Customer Name (optional)',
     posCustomerNamePlaceholder: 'Walk-in customer',

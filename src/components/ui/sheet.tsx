@@ -31,7 +31,7 @@ export function SheetOverlay({
 
 export interface SheetContentProps
   extends ComponentPropsWithRef<typeof SheetPrimitive.Content> {
-  side?: 'right' | 'left';
+  side?: 'right' | 'left' | 'bottom';
   hideCloseButton?: boolean;
 }
 
@@ -48,10 +48,12 @@ export function SheetContent({
       <SheetPrimitive.Content
         {...{ [SCROLL_LOCK_ALLOW_ATTR]: 'true' }}
         className={cn(
-          'fixed inset-y-0 z-[60] flex h-dvh max-h-dvh w-full max-w-xl flex-col overflow-hidden bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-transform duration-200 motion-reduce:transition-none',
-          side === 'right'
-            ? 'right-0 border-l border-stone-200'
-            : 'left-0 border-r border-stone-200',
+          'fixed z-[60] flex flex-col overflow-hidden bg-white text-[#231812] shadow-2xl outline-none overscroll-contain transition-transform duration-200 motion-reduce:transition-none',
+          side === 'bottom'
+            ? 'inset-x-0 bottom-0 h-auto max-h-[88dvh] w-full max-w-none rounded-t-2xl border-t border-stone-200 pb-[env(safe-area-inset-bottom)]'
+            : 'inset-y-0 h-dvh max-h-dvh w-full max-w-xl',
+          side === 'right' && 'right-0 border-l border-stone-200',
+          side === 'left' && 'left-0 border-r border-stone-200',
           className
         )}
         {...props}

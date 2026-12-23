@@ -29,6 +29,7 @@ import {
   FilterPills,
   PortalDialog,
   PortalPageHeader,
+  PortalSheet,
   RoleBadge,
 } from '@/components/common';
 import { Separator } from '@/components/ui/separator';
@@ -69,6 +70,7 @@ export function StaffPosView() {
   const [discountInput, setDiscountInput] = useState('');
   const [note, setNote] = useState('');
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const { data: productsData, isLoading: loadingProducts } = useQuery({
     queryKey: ['staff-pos-products', locale],
@@ -216,6 +218,7 @@ export function StaffPosView() {
       setCustomerPhone('');
       setDiscountInput('');
       setNote('');
+      setMobileCartOpen(false);
       queryClient.invalidateQueries({ queryKey: ['staff-pos-availability'] });
       queryClient.invalidateQueries({ queryKey: ['staff-sales-report'] });
       queryClient.invalidateQueries({ queryKey: ['portal-orders'] });
@@ -263,6 +266,269 @@ export function StaffPosView() {
       })
     : null;
 
+  const renderCartFields = (mode: 'desktop' | 'mobile') => {
+    const isMobile = mode === 'mobile';
+    const prefix = `pos-${mode}`;
+    const iconBtnCls = isMobile
+      ? 'min-w-11 min-h-11 rounded-xl touch-manipulation'
+      : 'w-8 h-8 rounded-lg';
+    const qtyInputCls = isMobile ? 'w-14 h-11 rounded-xl text-sm' : 'w-11 h-8 rounded-lg text-xs';
+    const fieldCls = isMobile
+      ? 'w-full h-11 px-3 rounded-xl border border-stone-200 text-sm text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 focus:border-orange-500'
+      : 'w-full h-9 px-3 rounded-xl border border-stone-200 text-xs text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 focus:border-orange-500';
+    const labelCls = isMobile
+      ? 'block text-xs font-semibold text-stone-600 mb-1'
+      : 'block text-[11px] font-semibold text-stone-600 mb-1';
+    const payBtnBase = isMobile ? 'min-h-11 touch-manipulation' : 'h-10';
+
+    return (
+      <>
+        {cart.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50/80 p-6 text-center text-xs text-stone-600 leading-relaxed">
+            {t.staffPortal.posCartEmpty}
+          </div>
+        ) : (
+          <div
+            className={
+              isMobile
+                ? 'space-y-2.5'
+                : 'portal-thin-scroll space-y-2.5 max-h-[260px] overflow-y-auto pr-1'
+            }
+          >
+            {cart.map((item) => {
+              const availableQty = Number(availabilityMap[item.productId] ?? 0);
+              const label =
+                locale === 'en' && item.nameEn ? item.nameEn : item.name;
+              return (
+                <div
+                  key={`${mode}-${item.productId}`}
+                  className={
+                    isMobile
+                      ? 'rounded-xl border border-stone-200/80 bg-stone-50/80 p-3 space-y-2.5'
+                      : 'rounded-xl border border-stone-200/80 bg-stone-50/80 p-3 flex items-center justify-between gap-2.5'
+                  }
+                >
+                  <div className={isMobile ? 'flex items-start justify-between gap-2' : 'min-w-0 flex-1'}>
+                    <div className="min-w-0">
+                      <p
+                        className={
+                          isMobile
+                            ? 'text-sm font-semibold text-[var(--foreground)] leading-snug'
+                            : 'text-xs font-semibold text-[var(--foreground)] truncate'
+                        }
+                      >
+                        {label}
+                      </p>
+                      <p className="text-[11px] text-stone-600 tabular-nums mt-0.5">
+                        {formatCurrencyVND(item.unitPrice, locale)} × {item.quantity}{' '}
+                        <span className="text-stone-500">
+                          ({t.staffPortal.posInStock} {availableQty})
+                        </span>
+                      </p>
+                    </div>
+                    {isMobile && (
+                      <button
+                        type="button"
+                        aria-label={locale === 'en' ? `Remove ${label}` : `Xóa ${label}`}
+                        onClick={() => handleRemoveItem(item.productId)}
+                        className={`${iconBtnCls} text-stone-500 hover:text-rose-600 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/35 flex items-center justify-center cursor-pointer shrink-0`}
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className={isMobile ? 'flex items-center justify-between gap-2' : 'flex items-center gap-1 shrink-0'}>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={
+                          locale === 'en'
+                            ? `Decrease quantity of ${label}`
+                            : `Giảm số lượng ${label}`
+                        }
+                        onClick={() => handleUpdateQty(item.productId, item.quantity - 1)}
+                        className={`${iconBtnCls} bg-white border border-stone-200 flex items-center justify-center text-stone-700 hover:border-orange-500 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 cursor-pointer`}
+                      >
+                        <Minus className={isMobile ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
+                      </button>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={Math.max(1, availableQty)}
+                        value={item.quantity}
+                        aria-label={
+                          locale === 'en'
+                            ? `Quantity of ${label}`
+                            : `Số lượng ${label}`
+                        }
+                        onChange={(e) =>
+                          handleUpdateQty(item.productId, Number(e.target.value))
+                        }
+                        className={`${qtyInputCls} border border-stone-200 bg-white text-center font-semibold text-[var(--foreground)] tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 focus:border-orange-500`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={
+                          locale === 'en'
+                            ? `Increase quantity of ${label}`
+                            : `Tăng số lượng ${label}`
+                        }
+                        disabled={item.quantity >= availableQty}
+                        onClick={() => handleUpdateQty(item.productId, item.quantity + 1)}
+                        className={`${iconBtnCls} bg-white border border-stone-200 flex items-center justify-center text-stone-700 hover:border-orange-500 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 disabled:opacity-40 cursor-pointer`}
+                      >
+                        <Plus className={isMobile ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {isMobile ? (
+                      <span className="text-sm font-semibold text-[var(--foreground)] tabular-nums">
+                        {formatCurrencyVND(item.unitPrice * item.quantity, locale)}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={locale === 'en' ? `Remove ${label}` : `Xóa ${label}`}
+                        onClick={() => handleRemoveItem(item.productId)}
+                        className={`${iconBtnCls} text-stone-500 hover:text-rose-600 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/35 flex items-center justify-center cursor-pointer`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div
+          className={
+            isMobile
+              ? 'grid grid-cols-1 gap-3 pt-2 border-t border-stone-100'
+              : 'grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-stone-100'
+          }
+        >
+          <div>
+            <label htmlFor={`${prefix}-customer-name`} className={labelCls}>
+              {t.staffPortal.posCustomerName}
+            </label>
+            <input
+              id={`${prefix}-customer-name`}
+              type="text"
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder={t.staffPortal.posCustomerNamePlaceholder}
+              className={fieldCls}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${prefix}-customer-phone`} className={labelCls}>
+              {t.staffPortal.posCustomerPhone}
+            </label>
+            <input
+              id={`${prefix}-customer-phone`}
+              type="tel"
+              inputMode="tel"
+              value={customerPhone}
+              onChange={(e) => setCustomerPhone(e.target.value)}
+              placeholder="09xx xxx xxx"
+              className={fieldCls}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${prefix}-discount`} className={labelCls}>
+              {t.staffPortal.posDiscountLabel}
+            </label>
+            <input
+              id={`${prefix}-discount`}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={subtotal}
+              step={1000}
+              value={discountInput}
+              onChange={(e) => setDiscountInput(e.target.value)}
+              placeholder="0"
+              className={`${fieldCls} tabular-nums`}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${prefix}-note`} className={labelCls}>
+              {t.staffPortal.posNoteLabel}
+            </label>
+            <input
+              id={`${prefix}-note`}
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t.staffPortal.posNotePlaceholder}
+              className={fieldCls}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className={labelCls}>{t.staffPortal.posPaymentLabel}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-pressed={paymentMethod === 'CASH'}
+              onClick={() => setPaymentMethod('CASH')}
+              className={`${payBtnBase} px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 cursor-pointer ${
+                paymentMethod === 'CASH'
+                  ? 'bg-orange-50 border-orange-500 text-[var(--foreground)]'
+                  : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+              }`}
+            >
+              <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{t.staffPortal.posPaymentCash}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={paymentMethod === 'BANK_TRANSFER'}
+              onClick={() => setPaymentMethod('BANK_TRANSFER')}
+              className={`${payBtnBase} px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 cursor-pointer ${
+                paymentMethod === 'BANK_TRANSFER'
+                  ? 'bg-orange-50 border-orange-500 text-[var(--foreground)]'
+                  : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+              }`}
+            >
+              <CreditCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{t.staffPortal.posPaymentBank}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-stone-50 border border-stone-200/70 p-3.5 space-y-1.5 text-xs">
+          <div className="flex justify-between text-stone-600">
+            <span>{t.staffPortal.posSubtotal}</span>
+            <span className="font-semibold tabular-nums">
+              {formatCurrencyVND(subtotal, locale)}
+            </span>
+          </div>
+          {discountAmount > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <span>{t.staffPortal.posDiscountLabel}</span>
+              <span className="font-semibold tabular-nums">
+                -{formatCurrencyVND(discountAmount, locale)}
+              </span>
+            </div>
+          )}
+          {!isMobile && (
+            <div className="flex justify-between items-baseline pt-2 border-t border-stone-200 text-sm font-bold text-[var(--foreground)]">
+              <span>{t.staffPortal.posTotal}</span>
+              <span className="text-lg text-orange-700 tabular-nums">
+                {formatCurrencyVND(totalAmount, locale)}
+              </span>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <PortalPageHeader
@@ -299,18 +565,19 @@ export function StaffPosView() {
             : 'Tài khoản nhân viên chưa được gán chi nhánh. Vui lòng liên hệ quản trị viên.'}
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start min-w-0">
           {/* Left: Product Catalog with Live Branch Stock */}
-          <div className="xl:col-span-7 2xl:col-span-8 space-y-3">
-            <div className="bg-white rounded-2xl border border-black/5 p-3.5 shadow-2xs flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="xl:col-span-7 2xl:col-span-8 min-w-0 space-y-3 pb-28 xl:pb-0">
+            <div className="bg-white rounded-2xl border border-black/5 p-3.5 shadow-2xs flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between min-w-0">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t.staffPortal.posSearchPlaceholder}
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-stone-200 bg-[#FAF7F2]/60 text-xs sm:text-sm text-[#231812] focus:outline-none focus:border-[#F37021] focus:bg-white transition-colors"
+                  aria-label={t.staffPortal.posSearchPlaceholder}
+                  className="w-full h-11 sm:h-10 pl-9 pr-3 rounded-xl border border-stone-200 bg-stone-50/80 text-sm text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/35 focus:border-orange-500 focus:bg-white transition-colors"
                 />
               </div>
 
@@ -448,226 +715,37 @@ export function StaffPosView() {
             )}
           </div>
 
-          {/* Right: Sticky Counter POS Cart & Checkout */}
-          <div className="xl:col-span-5 2xl:col-span-4 xl:sticky xl:top-4">
+          {/* Right: Sticky Counter POS Cart & Checkout (Desktop) */}
+          <div className="hidden xl:block xl:col-span-5 2xl:col-span-4 xl:sticky xl:top-4">
             <div className="bg-white rounded-2xl border border-black/5 shadow-sm overflow-hidden flex flex-col">
-              <div className="px-5 py-4 bg-[#231812] text-white flex items-center justify-between gap-2">
+              <div className="px-5 py-4 bg-[var(--espresso)] text-white flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Receipt className="w-4 h-4 text-[#F37021]" />
+                  <Receipt className="w-4 h-4 text-orange-400" aria-hidden="true" />
                   <h2 className="text-sm font-semibold tracking-tight">
                     {t.staffPortal.posCartTitle}
                   </h2>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-xs font-bold tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-xs font-semibold tabular-nums">
                   {formatNumber(totalItems)} {locale === 'en' ? 'items' : 'món'}
                 </span>
               </div>
 
               <div className="p-4 space-y-4">
-                {/* Cart Items List */}
-                {cart.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-stone-200 bg-[#FAF7F2]/60 p-6 text-center text-xs text-stone-500 leading-relaxed">
-                    {t.staffPortal.posCartEmpty}
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
-                    {cart.map((item) => {
-                      const availableQty = Number(availabilityMap[item.productId] ?? 0);
-                      const label =
-                        locale === 'en' && item.nameEn ? item.nameEn : item.name;
-                      return (
-                        <div
-                          key={item.productId}
-                          className="rounded-xl border border-stone-200/80 bg-[#FAF7F2]/60 p-3 flex items-center justify-between gap-2.5"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-[#231812] truncate">
-                              {label}
-                            </p>
-                            <p className="text-[11px] text-stone-500 tabular-nums">
-                              {formatCurrencyVND(item.unitPrice, locale)} × {item.quantity}{' '}
-                              <span className="text-stone-400">
-                                ({t.staffPortal.posInStock} {availableQty})
-                              </span>
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              aria-label="Decrease quantity"
-                              onClick={() =>
-                                handleUpdateQty(item.productId, item.quantity - 1)
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-600 hover:border-[#F37021] hover:text-[#F37021] cursor-pointer"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <input
-                              type="number"
-                              min={1}
-                              max={Math.max(1, availableQty)}
-                              value={item.quantity}
-                              onChange={(e) =>
-                                handleUpdateQty(item.productId, Number(e.target.value))
-                              }
-                              className="w-11 h-7 rounded-lg border border-stone-200 bg-white text-center text-xs font-bold text-[#231812] tabular-nums"
-                            />
-                            <button
-                              type="button"
-                              aria-label="Increase quantity"
-                              disabled={item.quantity >= availableQty}
-                              onClick={() =>
-                                handleUpdateQty(item.productId, item.quantity + 1)
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-600 hover:border-[#F37021] hover:text-[#F37021] disabled:opacity-40 cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Remove item"
-                              onClick={() => handleRemoveItem(item.productId)}
-                              className="w-7 h-7 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Customer & Discount Inputs */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-stone-100">
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
-                      {t.staffPortal.posCustomerName}
-                    </label>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={t.staffPortal.posCustomerNamePlaceholder}
-                      className="w-full h-9 px-3 rounded-xl border border-stone-200 text-xs text-[#231812] focus:outline-none focus:border-[#F37021]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
-                      {t.staffPortal.posCustomerPhone}
-                    </label>
-                    <input
-                      type="tel"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="09xx xxx xxx"
-                      className="w-full h-9 px-3 rounded-xl border border-stone-200 text-xs text-[#231812] focus:outline-none focus:border-[#F37021]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
-                      {t.staffPortal.posDiscountLabel}
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={subtotal}
-                      step={1000}
-                      value={discountInput}
-                      onChange={(e) => setDiscountInput(e.target.value)}
-                      placeholder="0"
-                      className="w-full h-9 px-3 rounded-xl border border-stone-200 text-xs text-[#231812] tabular-nums focus:outline-none focus:border-[#F37021]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
-                      {t.staffPortal.posNoteLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder={t.staffPortal.posNotePlaceholder}
-                      className="w-full h-9 px-3 rounded-xl border border-stone-200 text-xs text-[#231812] focus:outline-none focus:border-[#F37021]"
-                    />
-                  </div>
-                </div>
-
-                {/* Payment Method Selector */}
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold text-stone-600">
-                    {t.staffPortal.posPaymentLabel}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('CASH')}
-                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                        paymentMethod === 'CASH'
-                          ? 'bg-orange-50 border-[#F37021] text-[#231812]'
-                          : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
-                      }`}
-                    >
-                      <Banknote className="w-4 h-4" />
-                      <span>{t.staffPortal.posPaymentCash}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('BANK_TRANSFER')}
-                      className={`h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                        paymentMethod === 'BANK_TRANSFER'
-                          ? 'bg-orange-50 border-[#F37021] text-[#231812]'
-                          : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
-                      }`}
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      <span>{t.staffPortal.posPaymentBank}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Totals */}
-                <div className="rounded-xl bg-[#FAF7F2] border border-stone-200/70 p-3.5 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-stone-600">
-                    <span>{t.staffPortal.posSubtotal}</span>
-                    <span className="font-bold tabular-nums">
-                      {formatCurrencyVND(subtotal, locale)}
-                    </span>
-                  </div>
-                  {discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700">
-                      <span>{t.staffPortal.posDiscountLabel}</span>
-                      <span className="font-bold tabular-nums">
-                        -{formatCurrencyVND(discountAmount, locale)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between items-baseline pt-2 border-t border-stone-200 text-sm font-bold text-[#231812]">
-                    <span>{t.staffPortal.posTotal}</span>
-                    <span className="text-lg text-[#F37021] tabular-nums">
-                      {formatCurrencyVND(totalAmount, locale)}
-                    </span>
-                  </div>
-                </div>
-
+                {renderCartFields('desktop')}
                 <button
                   type="button"
                   disabled={cart.length === 0 || createPosMutation.isPending}
                   onClick={() => createPosMutation.mutate()}
-                  className="w-full h-11 rounded-xl bg-[#F37021] hover:bg-[#D95D14] text-white text-sm font-semibold shadow-md shadow-[#F37021]/25 transition-all inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="w-full h-11 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/45 inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {createPosMutation.isPending ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                       <span>{t.staffPortal.posSubmittingBtn}</span>
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       <span>{t.staffPortal.posCheckoutBtn}</span>
                     </>
                   )}
@@ -675,6 +753,73 @@ export function StaffPosView() {
               </div>
             </div>
           </div>
+
+          {/* Mobile Sticky Cart Summary Bar (< xl, below header z-40 & overlay z-50) */}
+          <div className="fixed inset-x-0 bottom-0 z-30 xl:hidden border-t border-stone-200 bg-white/95 backdrop-blur-md px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px_rgba(35,24,18,0.18)]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-stone-600 tabular-nums">
+                  {formatNumber(totalItems)} {locale === 'en' ? 'items' : 'món'}
+                </p>
+                <p className="text-base font-bold text-orange-700 tabular-nums truncate">
+                  {formatCurrencyVND(totalAmount, locale)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(true)}
+                className="min-h-11 shrink-0 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 text-xs sm:text-sm font-semibold text-white shadow-sm inline-flex items-center gap-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/45 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{t.staffPortal.posOpenCartBtn}</span>
+                {totalItems > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-white text-orange-700 text-[11px] font-semibold inline-flex items-center justify-center tabular-nums">
+                    {formatNumber(totalItems)}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Counter Cart Bottom Sheet (< xl) */}
+          <PortalSheet
+            open={mobileCartOpen}
+            onOpenChange={setMobileCartOpen}
+            side="bottom"
+            title={t.staffPortal.posCartTitle}
+            description={`${formatNumber(totalItems)} ${locale === 'en' ? 'items' : 'món'} • ${formatCurrencyVND(totalAmount, locale)}`}
+            isPending={createPosMutation.isPending}
+            footer={
+              <div className="w-full space-y-2.5">
+                <div className="flex items-baseline justify-between text-sm font-bold text-[var(--foreground)]">
+                  <span>{t.staffPortal.posTotal}</span>
+                  <span className="text-lg text-orange-700 tabular-nums">
+                    {formatCurrencyVND(totalAmount, locale)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={cart.length === 0 || createPosMutation.isPending}
+                  onClick={() => createPosMutation.mutate()}
+                  className="w-full min-h-12 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/45 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {createPosMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      <span>{t.staffPortal.posSubmittingBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      <span>{t.staffPortal.posCheckoutBtn}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            }
+          >
+            <div className="space-y-4">{renderCartFields('mobile')}</div>
+          </PortalSheet>
         </div>
       )}
 
